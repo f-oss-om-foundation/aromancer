@@ -22,6 +22,7 @@ module Aromancer
     attr_accessor :ui_busy, :ui_thread
     attr_accessor :ws_busy, :ws_thread
     attr_accessor :running_dimension
+    attr_accessor :is_serverless
 
     RENDER_DELAY = 0.1
 
@@ -30,6 +31,7 @@ module Aromancer
       self.should_clear_cache = false
       self.last_render = 0
       self.error_timeout = Time.now.to_i
+      self.is_serverless = false
 
       Thread.main[:route] = :authentication
       Thread.main[:menu_runners] = {}
@@ -37,6 +39,7 @@ module Aromancer
     end
 
     def self.safe_exit!
+      Aromancer::Storage.set_last_error(nil)
       if self.instance.running_dimension == :plugin_mode
         raise "plugin_mode"
       else
@@ -44,8 +47,25 @@ module Aromancer
       end
     end
 
+    def self.run_serverless(dimension = :default)
+      self.instance.is_serverless = true
+      self.run(dimension)
+    end
+
     # user entry point
     def self.run(dimension = :default)
+      if self.instance.is_serverless || (
+        !self.instance.is_serverless &&
+        Aromancer::Storage.instance.get_key(:server_url_host) == :memory.to_s
+      )
+
+        # purge serverless data
+        # if is_serverless or not running serverless and still configured for serverless
+        Aromancer::Prompt.say("purging serverless data")
+        FileUtils.rm_rf(Aromancer::Storage.storage_filepath)
+        Aromancer::Storage.instance.reload!
+        Aromancer::Storage.storage_filepath
+      end
       self.instance.running_dimension = dimension
       Aromancer::Websocket.instance
       Aromancer::Storage.instance.ensure_default_preferences_exist
@@ -73,7 +93,7 @@ module Aromancer
           Aromancer::Storage.set_last_error({
             status: -1,
             headers: e.to_s,
-            body: e.inspect.to_s
+            body: e.message
           })
           if Aromancer::Storage.get_preference(:debug)
             Aromancer::Prompt.say(I18n.t("shared.last_error"))
@@ -84,6 +104,10 @@ module Aromancer
           self.instance.start_ui_thread
           self.instance.start_ws_thread
           sleep(1)
+          if self.instance.is_serverless
+            Aromancer::Api.set_active_legend_id(nil)
+            Thread.main[:route] = :authentication
+          end
         rescue Interrupt => e
           Aromancer::Prompt.say("interrupt on main thread...exiting immediately.")
           return Aromancer::Cli.safe_exit!
@@ -125,7 +149,7 @@ module Aromancer
           else
             sleep(Aromancer::Cli::RENDER_DELAY)
             Aromancer::Routes.resume
-            Aromancer.print_hud
+            # Aromancer.print_hud
           end
           Aromancer::Cli.instance.ui_busy = false
           Aromancer::Cli.instance.last_render = Time.now

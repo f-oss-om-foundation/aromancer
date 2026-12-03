@@ -1,4 +1,9 @@
 en:
+  serverless:
+    start: "start"
+    continue: "continue"
+    dealer_random: "randomly selected dealer: %{alias}."
+    turn_player: "%{alias}'s turn."
   shared:
     confirm: "are you sure?"
     empty: "there is nothing here"

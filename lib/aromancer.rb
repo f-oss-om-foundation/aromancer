@@ -20,6 +20,14 @@ module Aromancer
   TIME_FORMAT = "%I:%M:%S %p"
 
   UNICODE = {
+    OPERATORS: {
+      plus: "\u002b",
+      minus: "\u002d",
+      times: "\u00d7",
+      over: "\u00f7"
+    },
+    integral: "\u222b",
+    equals: "\u003d",
     close: "\u2A2F",
     check: "\u2713"
   }
@@ -29,7 +37,7 @@ module Aromancer
   end
 
   def self.configure_home
-    FileUtils.mkdir_p(Aromancer.home_directory) unless Dir.exist? Aromancer.home_directory
+    FileUtils.mkdir_p(Aromancer.home_directory) unless Dir.exist?(Aromancer.home_directory)
   end
 
   def self.home_directory
@@ -63,15 +71,25 @@ module Aromancer
     force_ssl_status = "ssl: #{force_ssl_status_symbol}"
 
     debug_value = Aromancer::Storage.get_preference(:debug)
-    hud = [
-      nil,
-      player_status,
-      server_status,
-      force_ssl_status,
-      websocket_status,
-      :v.to_s + Aromancer::VERSION,
-      nil
-    ]
+    hud = nil
+    if Aromancer::Cli.instance.is_serverless
+      hud = [
+        nil,
+        player_status,
+        :v.to_s + Aromancer::VERSION,
+        nil
+      ]
+    else
+      hud = [
+        nil,
+        player_status,
+        server_status,
+        force_ssl_status,
+        websocket_status,
+        :v.to_s + Aromancer::VERSION,
+        nil
+      ]
+    end
 
     if debug_value
       debug_status_symbol = (
@@ -86,7 +104,7 @@ module Aromancer
   end
 
   def self.print_last_error(i18n_key = nil)
-    if Time.now.to_f - Aromancer::Cli.instance.error_timeout.to_f >= Aromancer::ERROR_EXPIRATION
+    if Time.now.to_i - Aromancer::Cli.instance.error_timeout.to_i >= Aromancer::ERROR_EXPIRATION
       Aromancer::Cli.instance.error_timeout = Time.now.to_i
       Aromancer::Storage.set_last_error(nil)
       return

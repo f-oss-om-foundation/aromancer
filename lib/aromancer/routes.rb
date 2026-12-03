@@ -200,10 +200,25 @@ module Aromancer
       return authentication if player.nil?
 
       Aromancer.print_large_text
-      Thread.main[:menu_options][__method__.to_sym] ||= [
-        {name: I18n.t("routes.main_menu.new_game"), value: :new},
-        {name: I18n.t("routes.main_menu.load_game"), value: :load},
-        {name: I18n.t("routes.main_menu.find_game"), value: :find},
+      menu_options = nil
+      if Aromancer::Cli.instance.is_serverless
+        menu_options = [
+          {
+            name: I18n.t(
+              "serverless.#{Aromancer::Memory::Server.instance.in_game ? :continue : :start}"
+            ),
+            value: :start
+          }
+        ]
+      else
+        menu_options = [
+          {name: I18n.t("routes.main_menu.new_game"), value: :new},
+          {name: I18n.t("routes.main_menu.load_game"), value: :load},
+          {name: I18n.t("routes.main_menu.find_game"), value: :find}
+        ]
+      end
+
+      Thread.main[:menu_options][__method__.to_sym] = menu_options + [
         {name: I18n.t("routes.main_menu.rules"), value: :rules},
         {name: I18n.t("routes.main_menu.configure"), value: :configure},
         {name: I18n.t("routes.main_menu.sign_out"), value: :out},
@@ -211,6 +226,12 @@ module Aromancer
       ]
 
       Thread.main[:menu_runners][__method__.to_sym] = [
+        {value: :start, proc: Proc.new{
+          raise "invalid runner!" unless Aromancer::Cli.instance.is_serverless
+          Aromancer::Api.get_legends
+          Aromancer::Api.set_active_legend_id(Aromancer::Storage.get_legends.first["id"])
+          Thread.main[:route] = :legend_menu
+        }},
         {value: :new, proc: Proc.new{
           # this will run on the main thread
           params = Aromancer::Api::DEFAULT_LEGEND_PARAMS.dup
@@ -284,7 +305,7 @@ module Aromancer
     end
 
     def self.find_game
-      legends(JSON.parse(Aromancer::Server.find_legends.body || []))
+      legends(JSON.parse(Aromancer::Http.find_legends.body || []))
     end
 
     def self.legends(legend_array = nil)
@@ -369,7 +390,8 @@ module Aromancer
         Thread.main[:route] = __method__.to_sym
         case al_status
         when :created
-          if al["player_count"] == 2
+          if al["player_count"] == 2 ||
+            Aromancer::Cli.instance.is_serverless
             Thread.main[:menu_options][__method__.to_sym] = [
               {name: I18n.t("shared.key_press"), value: :key_press}
             ]

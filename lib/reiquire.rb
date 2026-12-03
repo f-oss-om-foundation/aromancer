@@ -25,6 +25,7 @@ require :"tty-table".to_s # render tables
 require :"tty-prompt".to_s # main user interaction
 # require :"tty-reader".to_s # more granular user input
 require :"tty-screen".to_s # detect screen dimensions
+require :f_dot.to_s
 
 module Reiquire
   GEM_PATH = Gem.loaded_specs[:aromancer.to_s]&.full_gem_path
@@ -36,8 +37,10 @@ module Reiquire
     I18n.available_locales = [:en]
     I18n.default_locale = :en
 
+    require_relative "./memory"
+
     # require sys folders
-    Reiquire::requires([:aromancer])
+    Reiquire::requires([:aromancer, :memory])
   end
 
   def self.requires(dirs)

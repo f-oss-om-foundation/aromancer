@@ -14,7 +14,7 @@ module Aromancer
   class Api
 
     def self.storage_headers(result)
-      result.kind_of?(Aromancer::Server::InternalError) ? nil : result.headers
+      result.respond_to?(:headers) ? result.headers : nil
     end
 
     def self.register_error(response)
@@ -46,7 +46,7 @@ module Aromancer
         password = Aromancer::Prompt.p.mask("enter password:")
       end
 
-      result = Aromancer::Server.sign_in(email_address, password)
+      result = Aromancer::Http.sign_in(email_address, password)
       if result.status == 201
         response = JSON.parse(result.body)
         Aromancer::Storage.set_player(response)
@@ -72,7 +72,7 @@ module Aromancer
         password_confirmation = Aromancer::Prompt.p.mask("confirm password:")
       end
 
-      result = Aromancer::Server.sign_up(email_address, password, password_confirmation)
+      result = Aromancer::Http.sign_up(email_address, password, password_confirmation)
       if result.status == 201
         response = JSON.parse(result.body)
         Aromancer::Storage.set_player(response)
@@ -83,7 +83,7 @@ module Aromancer
     end
 
     def self.sign_out
-      result = Aromancer::Server.sign_out
+      result = Aromancer::Http.sign_out
       Aromancer::Storage.set_player(nil)
       Aromancer::Websocket.instance.disconnect
       Aromancer::Storage.recreate!
@@ -97,7 +97,7 @@ module Aromancer
     }
 
     def self.create_legend(params = Aromancer::Api::DEFAULT_LEGEND_PARAMS)
-      result = Aromancer::Server.create_legend({legend: params})
+      result = Aromancer::Http.create_legend({legend: params})
       if result.status == 201
         response = JSON.parse(result.body)
         if Aromancer::Storage.get_preference(:debug)
@@ -110,7 +110,7 @@ module Aromancer
     end
 
     def self.get_legends
-      result = Aromancer::Server.get_legends
+      result = Aromancer::Http.get_legends
       if result.status == 200
         response = JSON.parse(result.body)
         Aromancer::Storage.set_legends(response)
@@ -133,7 +133,7 @@ module Aromancer
         Aromancer::Storage.set_player(player)
       end
       Aromancer::Cli.instance.should_clear_cache = true
-      result = Aromancer::Server.update_player({player: {
+      result = Aromancer::Http.update_player({player: {
         active_legend_id: active_legend_id,
         status: active_legend_id.nil? ? :lobby : :playing
       }})
@@ -155,7 +155,7 @@ module Aromancer
     end
 
     def self.load_arena
-      result = Aromancer::Server.get_arena
+      result = Aromancer::Http.get_arena
       if result.status == 200
         response = JSON.parse(result.body)
         Aromancer::Storage.set_arena(response)
@@ -166,7 +166,7 @@ module Aromancer
     end
 
     def self.load_stream(count = nil)
-      result = Aromancer::Server.get_stream(count)
+      result = Aromancer::Http.get_stream(count)
 
       if result.status == 200
         response = JSON.parse(result.body)
@@ -179,7 +179,7 @@ module Aromancer
     end
 
     def self.load_word_possibilities(selected_word_id)
-      result = Aromancer::Server.get_word_possibilities(selected_word_id)
+      result = Aromancer::Http.get_word_possibilities(selected_word_id)
       if result.status == 200
         return JSON.parse(result.body)
       else
@@ -188,7 +188,7 @@ module Aromancer
     end
 
     def self.submit_turn(request_uuid, option = {})
-      result = Aromancer::Server.submit_turn(request_uuid, option)
+      result = Aromancer::Http.submit_turn(request_uuid, option)
       if result.status == 200
         response = JSON.parse(result.body)
         Aromancer::Storage.set_arena(response)
@@ -198,7 +198,7 @@ module Aromancer
     end
 
     def self.load_rules
-      result = Aromancer::Server.load_rules
+      result = Aromancer::Http.load_rules
       if result.status == 200
         return JSON.parse(result.body)
       else

@@ -82,6 +82,14 @@ module Aromancer
       @parser_error = nil
       clear_cache!
       Aromancer.configure_home
+      if Aromancer::Cli.instance.is_serverless
+        # not used in serverless mode
+        self.set_key(:force_ssl, true)
+        self.set_key(:server_url_scheme, "https")
+        self.set_key(:websocket_scheme, "wss")
+        self.set_key(:server_url_host, :memory)
+        self.set_key(:server_url_port, 2097)
+      end
     end
 
     def clear_cache!
@@ -114,19 +122,21 @@ module Aromancer
     def self.restore_config(config)
       return nil unless valid_config?(config)
       PERSISTED_KEYS.each{|p_key|
-        Aromancer::Storage.instance.set_key(p_key, config[p_key])
+        self.instance.set_key(p_key, config[p_key])
       }
     end
 
     def self.recreate!
       current_config = snapshot_config
       FileUtils.rm_rf(storage_filepath)
-      Aromancer::Storage.instance.reload!
+      self.instance.reload!
       restore_config(current_config)
     end
 
     def self.storage_filepath
       filepath = File.join(Aromancer.home_directory, "v#{Aromancer::VERSION}.json")
+
+      Aromancer.configure_home unless Dir.exist?(Aromancer.home_directory)
 
       # create storage file if not present
       unless File.exist?(filepath)
@@ -151,17 +161,17 @@ module Aromancer
 
     def self.get_preference(preference, default: nil)
       p_key = "preference_#{preference}"
-      pref = Aromancer::Storage.instance.get_key(p_key)
+      pref = self.instance.get_key(p_key)
       if pref.nil? && !default.nil?
-        Aromancer::Storage.instance.set_key(p_key, default)
-        pref = Aromancer::Storage.instance.get_key(p_key)
+        self.instance.set_key(p_key, default)
+        pref = self.instance.get_key(p_key)
       end
       pref
     end
 
     def self.set_preference(preference, value)
       p_key = "preference_#{preference}"
-      Aromancer::Storage.instance.set_key(p_key, value)
+      self.instance.set_key(p_key, value)
     end
 
     def self.toggle_preference(key)
@@ -172,12 +182,12 @@ module Aromancer
     def self.toggle_force_ssl
       toggle_preference(:force_ssl)
       v = get_preference(:force_ssl)
-      Aromancer::Storage.set_key(:server_url_scheme, "http#{v ? :s : ""}")
-      Aromancer::Storage.set_key(:websocket_scheme, "ws#{v ? :s : ""}")
+      self.instance.set_key(:server_url_scheme, "http#{v ? :s : ""}")
+      self.instance.set_key(:websocket_scheme, "ws#{v ? :s : ""}")
     end
 
     def self.set_signed_out_flag(flag)
-      instance.set_key(:signed_out_flag, flag)
+      self.instance.set_key(:signed_out_flag, flag)
     end
 
     def self.get_signed_out_flag

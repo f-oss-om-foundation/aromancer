@@ -27,6 +27,10 @@ module Aromancer
     end
 
     def connect
+      if Aromancer::Cli.instance.is_serverless
+        return Aromancer::Memory::Server.connect_serverless_websockets
+      end
+
       if !self.socket.nil? && self.socket.closed?
         disconnect
       end
@@ -36,7 +40,7 @@ module Aromancer
         Aromancer::Storage.get_player["active_legend_id"].nil?
 
       begin
-        self.socket = WebSocket::Client::Simple.connect(Aromancer::Storage.get_websocket_url, {headers: Aromancer::Server.auth_header})
+        self.socket = WebSocket::Client::Simple.connect(Aromancer::Storage.get_websocket_url, {headers: Aromancer::Http.auth_header})
       rescue Socket::ResolutionError => e
         disconnect
         return
@@ -89,15 +93,5 @@ module Aromancer
       self.socket&.close
       self.socket = nil
     end
-
-    # todo: websockets only in-game
-    # https://docs.anycable.io/misc/action_cable_protocol#perform-actions
-    # def self.set_active_legend_id(id)
-    #   return if self.instance.socket.nil?
-    #   r = {"command": :message.to_s}.merge(Aromancer::Websocket.channel_identifier).merge({
-    #     data: {action: :player.to_s, active_legend_id: id}.to_json
-    #   }).to_json
-    #   self.instance.socket.send(r)
-    # end
   end
 end
