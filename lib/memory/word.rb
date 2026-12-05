@@ -50,6 +50,17 @@ module Aromancer
         self.is_drawn = false
       end
 
+      def serialize!
+        {
+          uuid: self.uuid,
+          order_index: self.order_index,
+          style: self.style,
+          suit: self.suit,
+          value: self.value,
+          is_drawn: self.is_drawn
+        }
+      end
+
       def self.style_for_language(language)
         :"_#{Aromancer::UNICODE[:OPERATORS][language].to_sym}_".to_s
       end
@@ -59,38 +70,38 @@ module Aromancer
       end
 
       def number?
-        self.style == Aromancer::Memory::Word::STYLES[0]
+        @is_number ||= self.style == Aromancer::Memory::Word::STYLES[0]
       end
 
       def trumps?
-        self.suit == Aromancer::Memory::Word::SUITS[0]
+        @is_trumps ||= self.suit == Aromancer::Memory::Word::SUITS[0]
       end
 
       def cups?
-        self.suit == Aromancer::Memory::Word::SUITS[1]
+        @is_cups ||= self.suit == Aromancer::Memory::Word::SUITS[1]
       end
 
       def swords?
-        self.suit == Aromancer::Memory::Word::SUITS[2]
+        @is_swords ||= self.suit == Aromancer::Memory::Word::SUITS[2]
       end
 
       def pentacles?
-        self.suit == Aromancer::Memory::Word::SUITS[3]
+        @is_pentacles ||= self.suit == Aromancer::Memory::Word::SUITS[3]
       end
 
       def wands?
-        self.suit == Aromancer::Memory::Word::SUITS[4]
+        @is_wands ||= self.suit == Aromancer::Memory::Word::SUITS[4]
       end
 
       def mathematica?
-        self.suit == Aromancer::Memory::Word::SUITS[
-          Aromancer::Memory::Word::SUITS.count - 1
-        ]
+        @is_mathematica ||= self.suit == Aromancer::Memory::Word::SUITS[5]
       end
 
       def value_display
-        return "#{Aromancer::UNICODE[:integral]}(#{self.class.style_for_language(self.style).to_s.gsub("_", "")})" if self.mathematica?
-        "#{self.suit.to_s.split("")[0].upcase}(#{self.number? ? self.value : self.style[0..1].upcase})"
+        return @value_display unless @value_display.nil?
+        @value_display = "#{Aromancer::UNICODE[:integral]}(#{self.class.style_for_language(self.style).to_s.gsub("_", "")})" if self.mathematica?
+        @value_display = "#{self.suit.to_s.split("")[0].upcase}(#{self.number? ? self.value : self.style[0..1].upcase})" if @value_display.nil?
+        @value_display
       end
 
       def json_word
@@ -106,6 +117,7 @@ module Aromancer
       end
 
       def weight
+        return @weight unless @weight.nil?
         # aromancer rules:
 
         # => each story has a total possible of 11 points.
@@ -155,6 +167,9 @@ module Aromancer
 
         # return total weight
         wt
+        @weight = wt
+
+        @weight
       end
 
       def player_word?
@@ -181,15 +196,15 @@ module Aromancer
       end
 
       def scroll_sentences
-        Aromancer::Memory::Dictionary.instance.words.keys.select{|word_uuid|
-          Aromancer::Memory::Scroll.instance.unsigned_sentences.include?(word_uuid)
+        Aromancer::Memory::Dictionary.instance.sentences.values.select{|s|
+          Aromancer::Memory::Scroll.instance.unsigned_sentences.include?(s.uuid)
         }
       end
 
       def self_sentence
         return mathematica_sentence if mathematica? # this returns optional language override if self is mathematica
 
-        Aromancer::Memory::Dictionary.instance.sentences.select{|s| s.word_uuids.include?(self.uuid)}.first
+        Aromancer::Memory::Dictionary.instance.sentences.values.select{|v| v.word_uuids.include?(self.uuid)}.first
       end
 
       # if self is used in a sentence,
@@ -298,6 +313,7 @@ module Aromancer
                 total_weight = s.weight + self.weight
                 payload = {
                   sentence_id: s.uuid,
+                  value: result_value,
                   sentence: {
                     word_ids: s.word_uuids + [self.uuid]
                   }

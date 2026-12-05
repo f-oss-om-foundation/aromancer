@@ -29,13 +29,14 @@ module Aromancer
       attr_reader :uuid
       attr_accessor :words
       attr_accessor :sentences
-      attr_accessor :ordered_queue
       attr_accessor :writables
+      attr_accessor :ordered_queue
 
       def initialize
         @uuid = FDot::Based.generate_uuid
         self.generate
         self.writables = {}
+        Aromancer::Memory::Scroll.instance.add_record("#{self.class.name} initialization complete.")
       end
 
       def self.current_title
@@ -51,6 +52,16 @@ module Aromancer
         else
           return "not started"
         end
+      end
+
+      def serialize!
+        {
+          uuid: self.uuid,
+          words: self.words.values.map{|w| w.serialize!},
+          sentences: self.sentences.values.map{|s| s.serialize!},
+          ordered_queue: self.ordered_queue,
+          # writables: skipping these for now. regenerate on deserialization
+        }
       end
 
       def deal_one_word(player)
@@ -82,9 +93,9 @@ module Aromancer
         value,
         mathematica
       )
-
         new_sentence = Aromancer::Memory::Sentence.new(author_id, signature_word_uuid, is_stack, value, mathematica)
         self.sentences[new_sentence.uuid] = new_sentence
+        Aromancer::Memory::Scroll.process_sentence(new_sentence)
         new_sentence
       end
 
@@ -156,9 +167,22 @@ module Aromancer
               self.words[new_word.uuid] = new_word
             end
           end
-
         end
 
+        Aromancer::Prompt.say("running serverless")
+        Aromancer::Prompt.say("#{self.class.name } listing dictionary words...")
+        total_sum = 0.0
+        self.words.values.sort_by{|w| w.order_index}.each{|w|
+          word_weight = w.weight.to_s
+          Aromancer::Prompt.say(
+            "#{Aromancer::UNICODE[:integral]}(#{w.value_display})=[#{w}_#{Aromancer::UNICODE[:integral]}(#{Aromancer::UNICODE[:weight]})={#{word_weight}}_<#{w.uuid}>]",
+            ljust: true
+          )
+          total_sum += w.weight
+        }
+        Aromancer::Prompt.say("total sum: #{total_sum.round.to_f}", rjust: true)
+
+        Aromancer::Prompt.say("shuffling...")
         shuffled = words.values.map(&:order_index)
         SecureRandom.rand(22..SecureRandom.rand(33..44)).times do
           shuffled = shuffled.shuffle
@@ -172,6 +196,7 @@ module Aromancer
           word_instance.uuid
         }
         raise "generate dictionary error! words.count not equal to 84?" unless words.keys.count == 84
+        Aromancer::Prompt.say("starting aromancer serverless...")
       end
     end
   end

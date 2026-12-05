@@ -26,6 +26,7 @@ module Aromancer
       attr_accessor :unspoken_words
       attr_accessor :signed_sentences
       attr_accessor :mathematica_uuid
+      attr_accessor :player_mutex
 
       UPDATE_PARAMS = [
         :status,
@@ -45,6 +46,16 @@ module Aromancer
         self.unspoken_words = []
         self.signed_sentences = []
         self.mathematica_uuid = nil
+        self.player_mutex = Mutex.new
+      end
+
+      def serialize!
+        {
+          id: self.id,
+          unspoken_words: self.unspoken_words,
+          signed_sentences: self.signed_sentences,
+          mathematica_uuid: self.mathematica_uuid
+        }
       end
 
       def current_language
@@ -66,6 +77,7 @@ module Aromancer
       end
 
       def json(convert = true)
+        @score = nil
         r = {
           "status": self.status,
           "active_legend_id": self.active_legend_id,
@@ -76,13 +88,15 @@ module Aromancer
           "created_at": self.created_at,
           "updated_at": self.updated_at,
           "score": self.current_score,
-          "sentences": self.signed_sentences,
+          "sentences": self.signed_sentences.map{|sentence_uuid|
+            Aromancer::Memory::Dictionary.instance.sentences[sentence_uuid].json_sentence
+          },
           "words": self.unspoken_words.map{|word_uuid|
             w = Aromancer::Memory::Dictionary.instance.words[word_uuid]
             raise "invalid word_uuid!" if w.nil?
             w
           }.sort_by{|w|
-            [w.value, w.suit]
+            [w.value, w.suit.to_s]
           }.map{|w|
             w.json_word
           }
@@ -92,7 +106,11 @@ module Aromancer
 
       def current_score
         # todo: implement score
-        0
+        return @score unless @score.nil?
+        @score = self.signed_sentences.map{|sentence_uuid|
+          Aromancer::Memory::Dictionary.instance.sentences[sentence_uuid].weight
+        }.sum
+        @score
       end
 
       # expects word to be the "signature word" if sign = true
@@ -104,6 +122,8 @@ module Aromancer
         is_stack = false,
         entry: nil
       )
+        is_playing_turn = false
+        sentence = nil
         # entry = active_legend.current.entries.find_by(id: entry&.id) || active_legend.current.entries.create(
         #   player: self,
         #   word: word,
@@ -111,18 +131,17 @@ module Aromancer
         # )
         # player is adding their own word to the scroll
         is_playing_turn = self.unspoken_words.include?(word.uuid) || words.any?{|w| self.unspoken_words.include?(w.uuid)}
-        sentence = nil
 
         if words.any?
           # entry_desc = ""
           sentence = Aromancer::Memory::Dictionary.instance.sentences[sentence_id]
           if sentence.nil?
-            sentence = Aromancer::Memory::Dictionary.create_sentence!(
-              author_id: self.id,
-              signature_word_uuid: sign ? word.uuid : nil,
-              is_stack: is_stack,
-              value: word.value,
-              mathematica: current_language
+            sentence = Aromancer::Memory::Dictionary.instance.create_sentence!(
+              self.id, # author_id
+              sign ? word.uuid : nil, # signature_word_uuid
+              is_stack, # is_stack
+              word.value, # value
+              current_language # mathematica
             )
             # entry_desc = "#{self.alias}_created_sentence_==>>_"
           else
@@ -140,20 +159,11 @@ module Aromancer
           end
 
           # sentence should always exist here
-          sentence.word_uuids = words.map{|w| w.uuid}
+          sentence.word_uuids = words.map{|w| w.uuid}.uniq
 
           wids_to_remove = sentence.word_uuids
           wids_to_remove << word.uuid
           wids_to_remove << current_language.uuid unless current_language.nil?
-
-          if is_playing_turn
-            # remove all words from player_words
-            wids_to_remove.each{|word_uuid|
-              if self.unwritten_words.include?(word_uuid)
-                self.unwritten_words.delete(word_uuid)
-              end
-            }
-          end
 
           # remove all words from scroll_words
           wids_to_remove.each{|word_uuid|
@@ -168,7 +178,10 @@ module Aromancer
           # if no sentence, add word to scroll
           Aromancer::Prompt.say("#{self.class.name} submitting #{word}")
           Aromancer::Memory::Scroll.submit_turn(word, sentence)
+        elsif !sentence.nil?
+          Aromancer::Memory::Scroll.process_sentence(sentence)
         end
+        Aromancer::Storage.instance.clear_cache!
       end
     end
   end

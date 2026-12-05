@@ -13,7 +13,7 @@
 module Aromancer
   class Routes
 
-    WIDTH_MULTIPLIER = TTY::Screen.width / 4.0
+    WIDTH_MULTIPLIER = TTY::Screen.width / 8.0
 
     def self.resume
       return main_menu if Aromancer::Storage.get_signed_out_flag
@@ -34,10 +34,8 @@ module Aromancer
     end
 
     def self.cls
-      puts TTY::Screen.width
+      # print TTY::Cursor.clear_screen
       print TTY::Cursor.move(0, 0)
-      print TTY::Cursor.clear_screen
-      print TTY::Cursor.clear_screen_up
     end
 
     def self.active_legend
@@ -47,6 +45,14 @@ module Aromancer
     end
 
     def self.authentication
+      if Aromancer::Cli.instance.is_serverless
+        Aromancer::Storage.set_player(JSON.parse(
+          Aromancer::Http.sign_in(
+            :memory_player,
+            :memory_password
+          ).body
+        ))
+      end
       unless Aromancer::Storage.get_player.nil? ||
         Aromancer::Storage.get_player["api_key"].nil?
 
@@ -357,6 +363,13 @@ module Aromancer
       return if Thread.main[:route] == __method__.to_sym
       Aromancer::Prompt.print_divider(I18n.t("routes.stream.title"))
       Aromancer::Api.load_stream(recent_count)
+      if Aromancer::Cli.instance.is_serverless
+        Aromancer::Prompt.say(
+          Aromancer::Storage.get_stream["stream"].join("\n"),
+          ljust: true
+        )
+        return
+      end
       entries = Aromancer::Storage.get_stream
       entries["stream"].last(
         recent_count.nil? ? entries["stream"].count : recent_count
@@ -560,7 +573,7 @@ module Aromancer
       unless player["id"].to_i != Aromancer::Storage.get_player["id"].to_i ||
         Aromancer::Storage.get_preference(:hide_stream)
 
-        stream(display_only: true, recent_count: 5)
+        stream(display_only: true)
       end
     end
 

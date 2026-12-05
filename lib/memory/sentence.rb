@@ -31,13 +31,28 @@ module Aromancer
 
       def initialize(author_id, signature_word_uuid, is_stack, value, mathematica)
         @uuid = FDot::Based.generate_uuid
+        self.author_id = author_id
         self.word_uuids = []
         self.signature_word_uuid = signature_word_uuid
         self.mathematica_uuid = mathematica&.uuid
-        self.is_stack = is_stack
+        self.is_stack = is_stack == true || is_stack == "true"
         self.language = Aromancer::Memory::Word.language_for_mathematica(mathematica)
-        self.configure_value!
+        self.configure_value!(value.to_i)
       end
+
+      def serialize!
+        {
+          uuid: self.uuid,
+          word_uuids: self.word_uuids,
+          signature_word_uuid: self.signature_word_uuid,
+          mathematica_uuid: self.mathematica_uuid,
+          author_id: self.author_id,
+          is_stack: self.is_stack,
+          value: self.value,
+          language: self.language
+        }
+      end
+
 
       def signature
         Aromancer::Memory::Dictionary.instance.words[self.signature_word_uuid]
@@ -48,28 +63,41 @@ module Aromancer
       end
 
       def words
-        Aromancer::Memory::Dictionary.instance.words.values.select{|w| word_uuids.include?(w.uuid)}
+        @words ||= Aromancer::Memory::Dictionary.instance.words.values.select{|w| word_uuids.include?(w.uuid)}
       end
 
       def weight
-        (signature&.weight || 0) + words.select{|w| w.uuid != self.signature_word_uuid}.map{|w| w.weight}.sum
+        words.map{|w| w.weight}.sum
       end
 
       def value_display
-        "#{to_s}#{Aromancer::UNICODE[:equals]}#{value} <#{author.alias}>"
+        @value_display ||= "#{to_s}#{Aromancer::UNICODE[:equals]}#{value} <#{author.alias}>"
       end
 
       def author
-        Aromancer::Memory::Legend.players.select{|p| p.id == self.author_id}.first
+        @author ||= Aromancer::Memory::Legend.instance.players.select{|p| p.id == self.author_id}.first
+      end
+
+      def after_update!
+        @to_string_value = nil
+        @author = nil
+        @words = nil
+        @value_display = nil
+        self.word_uuids = self.word_uuids.uniq
+        self.configure_value!
       end
 
       def to_s
+        return @to_string_value unless @to_string_value.nil?
         sig = !signature.nil? ? signature.value_display + "(SIG)_" : ""
-        wds = words.map{|w| w.value_display}.join("_")
+        wds = word_uuids.select{|word_uuid|
+          word_uuid != self.signature_word_uuid
+        }.map{|word_uuid| Aromancer::Memory::Dictionary.instance.words[word_uuid].value_display}.join("_")
         stk = is_stack ? "_(STK)" : ""
         mth = "#{!mathematica.nil? ? mathematica.value_display : "#{Aromancer::UNICODE[:integral]}(#{Aromancer::UNICODE[:OPERATORS][:plus]})"}"
         wt = ""
-        "#{mth}#{Aromancer::UNICODE[:equals]}[#{sig}#{wds}]#{stk}#{wt}".gsub(" ", "_")
+        @to_string_value = "#{mth}#{Aromancer::UNICODE[:equals]}[#{sig}#{wds}]#{stk}#{wt}".gsub(" ", "_")
+        @to_string_value
       end
 
       def json_sentence
@@ -77,15 +105,18 @@ module Aromancer
           id: self.uuid,
           value: value,
           value_display: value_display,
-          author: !author.nil? ? author.json(false).except(:words) : nil,
-          signature: !signature.nil? ? signature.json_word : nil,
-          words: words.sort_by{|w| [w.value, w.suit]}.map{|w| w.json_word},
+          author: {
+            id: author.id,
+            alias: author.alias
+          },
+          signature: signature&.json_word || nil,
+          words: words.sort_by{|w| [w.value, w.suit.to_s]}.map{|w| w.json_word},
           is_stack: is_stack,
           style: words.first&.style || :number
         }
       end
 
-      def configure_value!
+      def configure_value!(value_from_init = nil)
         calc = value
         if !signature.nil? && value != signature.value
           calc = signature.value
@@ -93,19 +124,20 @@ module Aromancer
           vals = words.map(&:value)
           # todo: implement writables serverless
           if !is_stack
-            writable_option = Aromancer::Memory::Scroll.current_writable_option
+            writable_option = Aromancer::Memory::Scroll.instance.current_writable_option
             if !writable_option.nil?
               # clean up
-              calc = JSON.parse(writable_option.payload || "{}")["value"] || 0
+              calc = (JSON.parse(writable_option.payload || "{}")["value"] || 0).to_i
             else
               calc = vals.sum
             end
           else
-            calc = vals.max
+            calc = value_from_init || vals.max
           end
         end
         self.value = calc
       end
     end
   end
+
 end

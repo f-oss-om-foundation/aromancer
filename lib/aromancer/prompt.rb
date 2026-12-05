@@ -24,6 +24,10 @@ module Aromancer
       self.prompt = TTY::Prompt.new
     end
 
+    def self.less(message)
+      IO.popen("less -X", "w") { |f| f.puts(message) }
+    end
+
     def self.p
       Aromancer::Prompt.instance.prompt
     end
@@ -36,15 +40,18 @@ module Aromancer
 
     def self.say(message, ljust: false, rjust: false)
       center = !ljust && !rjust
-      if message.kind_of?(String)
+      if message.kind_of?(String) && message.include?("\n")
         # puts "\n" if TTY::Screen.width > 99.9
         message.split("\n").each{|l|
+          puts "\n" if l.length > TTY::Screen.width
           self.p.say(l.to_s.ljust(TTY::Screen.width)) if ljust
           self.p.say(l.to_s.center(TTY::Screen.width)) if center
           self.p.say(l.to_s.rjust(TTY::Screen.width)) if rjust
         }
       else
-        self.p.say(message)
+        self.p.say(message.to_s.ljust(TTY::Screen.width)) if ljust
+        self.p.say(message.to_s.center(TTY::Screen.width)) if center
+        self.p.say(message.to_s.rjust(TTY::Screen.width)) if rjust
       end
     end
   end

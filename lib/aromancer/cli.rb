@@ -124,36 +124,11 @@ module Aromancer
       Thread.main[:menu_runners] = {}
       Thread.main[:menu_options] = {}
       Aromancer::Prompt.instance.reload!
-      self.ui_thread = Thread.new do
-        loop do
-          menu_options = Thread.main[:menu_options][Thread.main[:route]]
-          menu_runners = Thread.main[:menu_runners][Thread.main[:route]]
-          unless menu_options.nil? ||
-            menu_runners.nil? ||
-            menu_options.empty? ||
-            menu_runners.empty?
-
-            Aromancer::Routes.resume
-            sleep(Aromancer::Cli::RENDER_DELAY)
-            Aromancer.print_hud
-
-            v = Aromancer::Prompt.p.select("", menu_options, show_help: :always, cycle: true, per_page: 11)
-            runners = menu_runners.select{|r| r[:value] == v}
-            runners = menu_runners.select{|r| r[:value].nil?} if runners.empty?
-
-            if runners.any?
-              r = runners.first
-              r[:proc].call(v)
-            end
-
-          else
-            sleep(Aromancer::Cli::RENDER_DELAY)
-            Aromancer::Routes.resume
-            # Aromancer.print_hud
-          end
-          Aromancer::Cli.instance.ui_busy = false
-          Aromancer::Cli.instance.last_render = Time.now
-          sleep(Aromancer::Cli::RENDER_DELAY)
+      if self.is_serverless
+        self.run_aromancer_game_loop
+      else
+        self.ui_thread = Thread.new do
+          self.run_aromancer_game_loop
         end
       end
     end
@@ -188,5 +163,41 @@ module Aromancer
         end
       end
     end
+
+    private
+
+    def run_aromancer_game_loop
+      loop do
+        menu_options = Thread.main[:menu_options][Thread.main[:route]]
+        menu_runners = Thread.main[:menu_runners][Thread.main[:route]]
+        unless menu_options.nil? ||
+          menu_runners.nil? ||
+          menu_options.empty? ||
+          menu_runners.empty?
+
+          Aromancer::Routes.resume
+          sleep(Aromancer::Cli::RENDER_DELAY)
+          Aromancer.print_hud
+
+          v = Aromancer::Prompt.p.select("", menu_options, show_help: :always, cycle: true, per_page: 11)
+          runners = menu_runners.select{|r| r[:value] == v}
+          runners = menu_runners.select{|r| r[:value].nil?} if runners.empty?
+
+          if runners.any?
+            r = runners.first
+            r[:proc].call(v)
+          end
+
+        else
+          sleep(Aromancer::Cli::RENDER_DELAY)
+          Aromancer::Routes.resume
+          # Aromancer.print_hud
+        end
+        self.ui_busy = false
+        self.last_render = Time.now
+        sleep(Aromancer::Cli::RENDER_DELAY)
+      end
+    end
+
   end
 end

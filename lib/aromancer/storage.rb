@@ -150,6 +150,21 @@ module Aromancer
       filepath
     end
 
+    def self.serverless_serialized_filepath
+      filepath = File.join(Aromancer.home_directory, "v#{Aromancer::VERSION}_serverless.json")
+
+      Aromancer.configure_home unless Dir.exist?(Aromancer.home_directory)
+
+      # create storage file if not present
+      unless File.exist?(filepath)
+        File.open(filepath, "w+") do |f|
+          f.write({created_at: Time.now}.to_json)
+        end
+      end
+
+      filepath
+    end
+
     def self.get_last_error_timestamp
       e = get_last_error
       if e && e["created_at"]

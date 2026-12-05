@@ -80,7 +80,7 @@ module Aromancer
       def self.submit_turn(request_uuid, params = {})
         legend_id = (Aromancer::Storage.get_player || {})["active_legend_id"]
         return Aromancer::InternalStatus.generate_error(StandardError.new("#{__method__}: no active legend")) if legend_id.nil?
-
+        
         return Aromancer::InternalStatus.generate_success(Aromancer::Memory::Legend.submit_turn(request_uuid, params))
       end
 

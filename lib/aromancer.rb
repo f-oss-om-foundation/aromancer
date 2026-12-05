@@ -29,7 +29,8 @@ module Aromancer
     integral: "\u222b",
     equals: "\u003d",
     close: "\u2A2F",
-    check: "\u2713"
+    check: "\u2713",
+    weight: "\u266F",
   }
 
   def self.print_large_text(text = Aromancer.to_s.downcase, letter_spacing = 1)

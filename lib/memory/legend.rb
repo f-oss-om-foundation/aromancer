@@ -20,21 +20,29 @@ module Aromancer
       attr_accessor :updated_at
       attr_accessor :dealer
       attr_accessor :turn_player
+      attr_accessor :state_mutex
 
       def initialize
         self.status = "started"
         self.created_at = Time.now
         self.updated_at = self.created_at
+        self.state_mutex = Mutex.new
+        Aromancer::Memory::Scroll.instance.add_record("#{self.class.name} #{self.status}")
 
-        self.dealer = (self.created_at.to_i % 2 == 0 ? self.class.players.first : self.class.players.second)
-        Aromancer::Prompt.say(I18n.t("serverless.dealer_random", alias: self.dealer.alias))
-        if self.dealer == Aromancer::Memory::Player.instance
-          self.turn_player = Aromancer::Memory::Bot.instance
-        else
-          self.turn_player = Aromancer::Memory::Player.instance
+        self.state_mutex.synchronize do
+          self.dealer = (self.created_at.to_i % 2 == 0 ? self.players.first : self.players.second)
+          dealer_record_text = I18n.t("serverless.dealer_random", alias: self.dealer.alias)
+          Aromancer::Prompt.say(dealer_record_text)
+          Aromancer::Memory::Scroll.instance.add_record(dealer_record_text)
+          if self.dealer == Aromancer::Memory::Player.instance
+            self.turn_player = Aromancer::Memory::Bot.instance
+          else
+            self.turn_player = Aromancer::Memory::Player.instance
+          end
+          turn_player_record_text = I18n.t("serverless.turn_player", alias: self.turn_player.alias)
+          Aromancer::Prompt.say(turn_player_record_text)
+          Aromancer::Memory::Scroll.instance.add_record(turn_player_record_text)
         end
-        Aromancer::Prompt.say(I18n.t("serverless.turn_player", alias: self.turn_player.alias))
-
         self.dequeue_words!
 
         if self.turn_player == Aromancer::Memory::Bot.instance
@@ -47,26 +55,35 @@ module Aromancer
       end
 
       def dequeue_words!
-        ordered_players = [
-          self.turn_player,
-          self.dealer
-        ]
-        11.times do
-          break if Aromancer::Memory::Dictionary.instance.ordered_queue.empty?
-          ordered_players.each{|player|
-            Aromancer::Memory::Dictionary.instance.deal_one_word(player)
-          }
+        self.state_mutex.synchronize do
+          ordered_players = [
+            self.turn_player,
+            self.dealer
+          ]
+
+          11.times do
+            break if Aromancer::Memory::Dictionary.instance.ordered_queue.empty?
+            ordered_players.each{|player|
+              Aromancer::Memory::Dictionary.instance.deal_one_word(player)
+            }
+          end
+          Aromancer::Memory::Scroll.instance.add_record(
+            "#{Aromancer::Memory::Dictionary.current_title}: #{self.class.name}.#{__method__}"
+          )
         end
       end
 
       def self.toggle_turn_player!
-        if self.instance.turn_player == Aromancer::Memory::Bot.instance
-          self.instance.turn_player = Aromancer::Memory::Player.instance
-        else
-          self.instance.turn_player = Aromancer::Memory::Bot.instance
+        Aromancer::Memory::Scroll.instance.add_record("#{self.name}.#{__method__}")
+        self.instance.state_mutex.synchronize do
+          if self.instance.turn_player == Aromancer::Memory::Bot.instance
+            self.instance.turn_player = Aromancer::Memory::Player.instance
+          else
+            self.instance.turn_player = Aromancer::Memory::Bot.instance
+          end
         end
-
-        if self.players.all?{|player| player.unspoken_words.empty?}
+        Aromancer::Memory::Scroll.instance.add_record("set turn_player to #{self.instance.turn_player.alias}")
+        if self.instance.players.all?{|player| player.unspoken_words.empty?}
           if Aromancer::Memory::Dictionary.instance.ordered_queue.empty?
             # todo: not implemented yet
             self.instance.complete!
@@ -80,13 +97,31 @@ module Aromancer
         if self.instance.turn_player == Aromancer::Memory::Bot.instance
           Aromancer::Memory::Bot.instance.submit_turn!
         else
-          Aromancer::Storage.instance.clear_cache!
-          Aromancer::Api.load_arena
           Thread.main[:route] = :legend_menu
+        end
+        Aromancer::Storage.instance.clear_cache!
+        Aromancer::Api.load_arena
+
+        Thread.new{
+          Aromancer::Memory::Legend.instance.serialize!
+        }
+      end
+
+      def serialize!
+        serialized_data = {
+          dealer_id: self.dealer.id,
+          turn_player_id: self.turn_player.id,
+          dictionary: Aromancer::Memory::Dictionary.instance.serialize!,
+          scroll: Aromancer::Memory::Scroll.instance.serialize!,
+          players: self.players.map{|p| p.serialize!}
+        }
+        File.open(Aromancer::Storage.serverless_serialized_filepath, "w") do |f|
+          f.write(serialized_data.to_json)
+          f.flush
         end
       end
 
-      def self.players
+      def players
         [
           Aromancer::Memory::Player.instance,
           Aromancer::Memory::Bot.instance
@@ -94,7 +129,7 @@ module Aromancer
       end
 
       def to_s
-        "#{Aromancer::UNICODE[:integral]}(:memory)#{Aromancer::UNICODE[:equals]}[#{self.class.players.map{|p| p.alias}.join(",")}](#{status})".gsub(" ", "_")
+        @value_display ||= "#{Aromancer::UNICODE[:integral]}(:memory)#{Aromancer::UNICODE[:equals]}[#{self.players.map{|p| p.alias}.join(",")}](#{status})".gsub(" ", "_")
       end
 
       def json(convert = true)
@@ -120,17 +155,21 @@ module Aromancer
       end
 
       def self.get_arena
+        p = Aromancer::Memory::Player.instance.json(false)
+        b = Aromancer::Memory::Bot.instance.json(false)
+        d = self.instance.dealer.id == Aromancer::Memory::Player.instance.id ? p : b
+        tp = self.instance.turn_player.id == Aromancer::Memory::Player.instance.id ? p : b
         {
           title: Aromancer::Memory::Dictionary.current_title,
-          players: self.players.map{|p| {id: p.id, alias: p.alias}},
-          dealer: self.instance.dealer.json(false),
-          turn_player: self.instance.turn_player.json(false),
-          player: Aromancer::Memory::Player.instance.json(false),
-          bot_player: Aromancer::Memory::Bot.instance.json(false),
+          players: [p, b],
+          dealer: d,
+          turn_player: tp,
+          player: p,
+          bot_player: b,
           scroll_words: Aromancer::Memory::Scroll.instance.spoken_words.map{|word_uuid|
             Aromancer::Memory::Dictionary.instance.words[word_uuid]
           }.sort_by{|w|
-            [w.value, w.suit]
+            [w.value, w.suit.to_s]
           }.map{|w|
             w.json_word
           },
@@ -140,33 +179,52 @@ module Aromancer
         }.to_json
       end
 
-      def self.get_stream(count)
-        {stream: []}.to_json
+      def self.get_stream(count = nil)
+        count ||= Aromancer::Memory::Scroll.instance.records.keys.count
+        keys = Aromancer::Memory::Scroll.instance.records.keys.last(count)
+
+        {
+          stream: keys.map{|k|
+            "[#{k}]: #{Aromancer::Memory::Scroll.instance.records[k]}"
+          }
+        }.to_json
       end
 
       def self.submit_turn(writable_uuid, params)
-        writable = Aromancer::Memory::Dictionary.instance.writables[writable_uuid]
-        raise "missing writable! #{writable_uuid}" if writable.nil?
+        writable = nil
         writable_option = nil
-        if params.kind_of?(Hash) &&
-          !params["option_uuid"].nil? &&
-          !writable.writable_options[params["option_uuid"]].nil?
+        self.instance.state_mutex.synchronize do
+          params = JSON.parse(params.to_json)
+          writable = Aromancer::Memory::Dictionary.instance.writables[writable_uuid]
 
-          writable_option = writable.writable_options[params["option_uuid"]]
+          raise "missing writable! #{writable_uuid}" if writable.nil?
+
+          if params.kind_of?(Hash) &&
+            !params["option_uuid"].nil? &&
+            !writable.writable_options[params["option_uuid"]].nil?
+
+            writable_option = writable.writable_options[params["option_uuid"]]
+          end
         end
 
-        if writable_option.nil?
-          writable.write!
-        else
-          writable_option.write!
-        end
+        # self.instance.turn_player.player_mutex.synchronize do
+          if writable_option.nil?
+            writable.write!
+          else
+            writable_option.write!
+          end
+        # end
 
         Aromancer::Storage.instance.clear_cache!
-        self.get_arena
+        self.instance.state_mutex.synchronize do
+          return self.get_arena
+        end
       end
 
       def self.possibilities(selected_word_id)
-        Aromancer::Memory::Dictionary.instance.words[selected_word_id].possibilities.to_json
+        # self.instance.state_mutex.synchronize do
+          Aromancer::Memory::Dictionary.instance.words[selected_word_id].possibilities.to_json
+        # end
       end
 
     end

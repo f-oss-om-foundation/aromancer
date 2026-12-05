@@ -27,7 +27,7 @@ module Aromancer
         Thread.new{
           Aromancer::Prompt.say("todo: bot submit turn")
           begin
-            Aromancer::Memory::Bot.instance.submit_turn(
+            self.submit_turn(
               Aromancer::Memory::Dictionary.instance.words[self.unspoken_words.first]
             )
           rescue StandardError => e

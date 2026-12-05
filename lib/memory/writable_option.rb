@@ -30,12 +30,10 @@ module Aromancer
         # value: numeric
 
         parsed = JSON.parse(payload).symbolize_keys
-        body = (parsed[:body] || {}).symbolize_keys
+        body = (parsed[:body] || {})
         Aromancer::Memory::Scroll.instance.current_writable_option = self
         Aromancer::Prompt.say("writing writable option: #{body}")
         if parsed[:http_verb] == :put.to_s
-          raise "not implemented! #{self.class.name}.#{__method__}"
-
           Aromancer::Memory::Arena.process_arena_update(
             body,
             Aromancer::Memory::Legend.instance.turn_player
@@ -48,7 +46,6 @@ module Aromancer
             #, entry_text: parsed[:entry_text].strip.gsub(" ", "_")
           )
         end
-        Aromancer::Memory::Scroll.instance.current_writable_option = nil
       end
 
     end

@@ -40,6 +40,8 @@ module Aromancer
       # it does not count as the player's turn so long
       # as they are holding a valid signature word.
       def self.process_arena_update(arena, player)
+
+        Aromancer::Prompt.less("#{__method__}\narena: #{arena}\nplayer:#{player}")
         if arena.nil?
           # missing params
           error_message = "missing arena param"
@@ -82,11 +84,12 @@ module Aromancer
         end
 
         # get all word ids from sentence_ids
-        word_ids = to_combine.map{|s| s.word_uuids}.flatten
+        word_ids = to_combine.map{|s| s.word_uuids}.flatten.uniq
         words = Aromancer::Memory::Dictionary.instance.words.values.select{|w|
           word_ids.include?(w.uuid)
         }
         if words.count != word_ids.count
+          Aromancer::Prompt.less("words.count: #{words.count}\nword_ids.count: #{word_ids.count}\nto_combine: #{to_combine}")
           error_message = "unexpected sentence word ids: #{word_ids}."
           # {code: 400, name: :bad_request}
           respond_with_error :bad_request, error_message
@@ -94,13 +97,14 @@ module Aromancer
         end
 
         # create new sentence with params
-        sentence = Aromancer::Memory::Dictionary.create_sentence!(
-          player.id,
+        sentence = Aromancer::Memory::Dictionary.instance.create_sentence!(
+          player.id, # author_id
           nil, # signature_word_uuid
-          arena["is_stack"],
-          arena["value"],
-          nil # mathematica
+          arena["is_stack"], # is_stack
+          arena["value"].to_i, # value
+          to_combine.select{|s| !s.mathematica.nil?}.flatten.first&.mathematica
         )
+
         if sentence.nil?
           error_message = "error creating new sentence: #{sentence}."
           # {code: 400, name: :bad_request}
@@ -116,8 +120,12 @@ module Aromancer
 
         # attach all of the words
         words.each{|w|
-          sentence.word_uuids << w.uuid
+          sentence.word_uuids << w.uuid unless sentence.word_uuids.include?(w.uuid)
         }
+
+        sentence.after_update!
+        Aromancer::Memory::Dictionary.instance.sentences[sentence.uuid] = sentence
+        Aromancer::Storage.instance.clear_cache!
 
         # chapter.entries.create(
         #   player: player,
@@ -127,6 +135,7 @@ module Aromancer
       end
 
       def self.respond_with_error(code, name)
+        Aromancer::Prompt.say(name)
         Aromancer::Prompt.say("#{self.name}.#{__method__}")
         Aromancer::Prompt.say(code)
         Aromancer::Prompt.say(name)
@@ -142,7 +151,6 @@ module Aromancer
         end
 
         word = nil
-        is_player_word = true
         if !arena["word_id"].nil?
           if player.unspoken_words.include?(arena["word_id"])
             word = Aromancer::Memory::Dictionary.instance.words[arena["word_id"]]
@@ -155,7 +163,7 @@ module Aromancer
         end
 
         if word.nil? &&
-          Aromancer::Memory::Dictionary.ordered_queue.include?(arena["word_id"])
+          Aromancer::Memory::Scroll.instance.spoken_words.include?(arena["word_id"])
 
           word = Aromancer::Memory::Dictionary.instance.words[arena["word_id"]]
         end
@@ -163,6 +171,9 @@ module Aromancer
         existing_sentence = nil
         if word.nil?
           existing_sentence = Aromancer::Memory::Dictionary.instance.sentences[arena["sentence_id"]]
+          unless existing_sentence.nil? && arena["value"].nil?
+            existing_sentence.value = arena["value"].to_s
+          end
         end
 
         if word.nil? && existing_sentence.nil?
@@ -189,8 +200,8 @@ module Aromancer
 
             # ensure all payload sentence scroll words are
             # in the current story's dictionary words.
-            sws = Aromancer::Memory::Dictionary.instance.words.keys.select{|word_uuid|
-              word_ids.include?(word_uuid)
+            sws = Aromancer::Memory::Dictionary.instance.words.values.select{|word|
+              word_ids.include?(word.uuid)
             }
             # if sws.count != word_ids.count
             #   error_message = "sentence words array is present but contains invalid word ids(s)"
@@ -206,9 +217,9 @@ module Aromancer
             word = Aromancer::Memory::Dictionary.instance.words[sentence["signature_id"]]
           else
             # expect the player's word to be in the payload sentence words
-            word = sws.select{|w| player.unwritten_words.include?(w.uuid)}.first
+            word = sws.select{|w| player.unspoken_words.include?(w.uuid)}.first
             if word.nil?
-              word = sws.select{|w| Aromancer::Memory::Scroll.spoken_words.include?(w.uuid)}.first
+              word = sws.select{|w| Aromancer::Memory::Scroll.instance.spoken_words.include?(w.uuid)}.first
             end
 
             if word.nil?
@@ -227,9 +238,15 @@ module Aromancer
         #   description: entry_text
         # )
 
+        Aromancer::Prompt.say("word: #{word}")
+        Aromancer::Prompt.say("existing_sentence: #{existing_sentence}")
+        Aromancer::Prompt.say("sws: #{sws}")
+        Aromancer::Prompt.say("should_sign: #{should_sign}")
+        Aromancer::Prompt.say("is_stack: #{is_stack}")
+
         player.submit_turn(
           word,
-          existing_sentence&.id,
+          existing_sentence&.uuid,
           sws,
           should_sign,
           is_stack

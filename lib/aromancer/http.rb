@@ -194,7 +194,7 @@ module Aromancer
 
     def self.submit_turn(request_uuid, params = {})
       if Aromancer::Cli.instance.is_serverless
-        return Aromancer::Memory::Server.send(__method__, request_uuid, params.to_json)
+        return Aromancer::Memory::Server.send(__method__, request_uuid, params)
       end
 
       legend_id = (Aromancer::Storage.get_player || {})["active_legend_id"]
