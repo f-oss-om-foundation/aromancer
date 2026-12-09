@@ -39,9 +39,9 @@ module Aromancer
       # this is used for combining sentences into one
       # it does not count as the player's turn so long
       # as they are holding a valid signature word.
-      def self.process_arena_update(arena, player)
+      def self.process_arena_update(arena, player, record_text)
 
-        Aromancer::Prompt.less("#{__method__}\narena: #{arena}\nplayer:#{player}")
+        # Aromancer::Prompt.less("#{__method__}\narena: #{arena}\nplayer:#{player}")
         if arena.nil?
           # missing params
           error_message = "missing arena param"
@@ -89,7 +89,7 @@ module Aromancer
           word_ids.include?(w.uuid)
         }
         if words.count != word_ids.count
-          Aromancer::Prompt.less("words.count: #{words.count}\nword_ids.count: #{word_ids.count}\nto_combine: #{to_combine}")
+          # Aromancer::Prompt.less("words.count: #{words.count}\nword_ids.count: #{word_ids.count}\nto_combine: #{to_combine}")
           error_message = "unexpected sentence word ids: #{word_ids}."
           # {code: 400, name: :bad_request}
           respond_with_error :bad_request, error_message
@@ -122,16 +122,7 @@ module Aromancer
         words.each{|w|
           sentence.word_uuids << w.uuid unless sentence.word_uuids.include?(w.uuid)
         }
-
-        sentence.after_update!
-        Aromancer::Memory::Dictionary.instance.sentences[sentence.uuid] = sentence
-        Aromancer::Storage.instance.clear_cache!
-
-        # chapter.entries.create(
-        #   player: player,
-        #   action: :edit_sentence,
-        #   description: arena["wytyd"]
-        # )
+        Aromancer::Memory::Scroll.process_sentence(sentence)
       end
 
       def self.respond_with_error(code, name)
@@ -142,7 +133,7 @@ module Aromancer
         raise "#{code}! #{name}"
       end
 
-      def self.process_arena_create(arena, player)
+      def self.process_arena_create(arena, player, record_text)
         if arena.nil?
           # missing params
           error_message = "missing arena param"
@@ -198,17 +189,13 @@ module Aromancer
             word_ids.kind_of?(Array) &&
             word_ids.any?
 
-            # ensure all payload sentence scroll words are
-            # in the current story's dictionary words.
             sws = Aromancer::Memory::Dictionary.instance.words.values.select{|word|
               word_ids.include?(word.uuid)
             }
-            # if sws.count != word_ids.count
-            #   error_message = "sentence words array is present but contains invalid word ids(s)"
-            #   # {code: 400, name: :bad_request}
-            #   respond_with_error :bad_request, error_message, word_ids
-            #   return
-            # end
+          end
+
+          if !existing_sentence.nil? && sentence["value"].to_i > 0
+            existing_sentence.value = sentence["value"].to_i
           end
         end
 
@@ -231,26 +218,22 @@ module Aromancer
           end
         end
 
-        # if we make it here, the payload is ready to be submitted
-        # @new_entry = chapter.entries.create(
-        #   player: player,
-        #   word: word,
-        #   description: entry_text
-        # )
-
-        Aromancer::Prompt.say("word: #{word}")
-        Aromancer::Prompt.say("existing_sentence: #{existing_sentence}")
-        Aromancer::Prompt.say("sws: #{sws}")
-        Aromancer::Prompt.say("should_sign: #{should_sign}")
-        Aromancer::Prompt.say("is_stack: #{is_stack}")
+        if Aromancer::Storage.get_preference(:debug)
+          Aromancer::Prompt.say("word: #{word}")
+          Aromancer::Prompt.say("existing_sentence: #{existing_sentence}")
+          Aromancer::Prompt.say("sws: #{sws}")
+          Aromancer::Prompt.say("should_sign: #{should_sign}")
+          Aromancer::Prompt.say("is_stack: #{is_stack}")
+          Aromancer::Prompt.say("record_text: #{record_text}")
+        end
 
         player.submit_turn(
           word,
           existing_sentence&.uuid,
           sws,
           should_sign,
-          is_stack
-          # entry: @new_entry
+          is_stack,
+          record_text
         )
       end
     end

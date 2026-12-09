@@ -18,7 +18,7 @@ module Aromancer
     attr_accessor :error_timeout
     attr_accessor :last_render
     attr_accessor :should_clear_cache
-    attr_accessor :storage_mutex
+    attr_reader :storage_mutex
     attr_accessor :ui_busy, :ui_thread
     attr_accessor :ws_busy, :ws_thread
     attr_accessor :running_dimension
@@ -27,7 +27,7 @@ module Aromancer
     RENDER_DELAY = 0.1
 
     def initialize
-      self.storage_mutex = Mutex.new
+      @storage_mutex = Mutex.new
       self.should_clear_cache = false
       self.last_render = 0
       self.error_timeout = Time.now.to_i

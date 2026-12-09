@@ -18,45 +18,90 @@ module Aromancer
       def initialize(jsonData = {})
         super(jsonData)
 
-        self.id = 2
-        self.alias = :memory_bot
-        self.user_id = 2
+        @id = 2
+        @alias = :memory_bot
+        @user_id = 2
       end
 
       def submit_turn!
         Thread.new{
-          Aromancer::Prompt.say("todo: bot submit turn")
-          begin
-            self.submit_turn(
-              Aromancer::Memory::Dictionary.instance.words[self.unspoken_words.first]
+          return unless Aromancer::Memory::Legend.instance.turn_player.id == self.id
+          # todo:
+          # check if any sentences can be combined
+          option = get_best_option
+          handled = false
+          if ![true, false].include?(option) && !option.nil?
+            writable_option = nil
+            Aromancer::Memory::Dictionary.instance.writables.values.each{|writable|
+              writable_option = writable.writable_options[option[:uuid]] if writable_option.nil?
+            }
+
+            if !writable_option.nil?
+              writable_option.write!
+              handled = true
+            end
+          end
+
+          unless handled || option == true
+            submit_turn(
+              Aromancer::Memory::Dictionary.instance.words[self.unspoken_words.sample]
             )
-          rescue StandardError => e
-            Aromancer::Prompt.say("rescued in bot submit_turn!")
-            raise e
+          end
+        }
+      end
+
+      private
+
+      def get_best_option
+        words = self.unspoken_words.map{|word_uuid|
+          Aromancer::Memory::Dictionary.instance.words[word_uuid]
+        }
+
+        return false unless words.any?
+
+        # snapshot of bot's current language
+        original_mathematica_uuid = self.mathematica_uuid
+
+        # get best option from bot's player words
+        option = max_weight_option(words)
+
+        m_words = words.filter{|w| w.mathematica?}
+        math_option = nil
+        unless original_mathematica_uuid.nil? && (option.nil? || m_words.empty?)
+          m_words.each{|m|
+            self.mathematica_uuid = m.uuid
+            math_option = max_weight_option(words)
+            if !math_option.nil?
+              if !option.nil? && math_option[:total_weight] < option[:total_weight]
+                math_option = nil
+              else
+                math_option = m
+              end
+            end
+          }
+          self.mathematica_uuid = original_mathematica_uuid
+        end
+
+        if math_option.kind_of?(Aromancer::Memory::Word)
+          submit_turn(math_option)
+          return true
+        end
+
+        option
+      end
+
+      def max_weight_option(words)
+        max = 0
+        option = nil
+        words.each{|w|
+          poss = w.possibilities[:options].max{|o| o[:total_weight]}
+          if !poss.nil? && max < poss[:total_weight]
+            max = poss[:total_weight]
+            option = poss
           end
         }
 
-        # return unless active_legend.present?||
-        #   active_legend.started? ||
-        #   active_legend.current&.turn_player.id == self.id
-
-
-        # # todo:
-        # # check if any sentences can be combined
-        # option = get_best_option
-        # handled = false
-        # if ![true, false].include?(option) && option.present?
-        #   writable_option = WritableOption.find_by(uuid: option[:uuid])
-
-        #   if writable_option.present?
-        #     writable_option.write!
-        #     handled = true
-        #   end
-        # end
-
-        # unless handled || option == true
-        #   submit_turn(active_legend.current.player_words.where(player: self).sample.word)
-        # end
+        option
       end
 
     end

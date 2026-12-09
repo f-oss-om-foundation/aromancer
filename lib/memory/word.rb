@@ -15,9 +15,9 @@ module Aromancer
 
       attr_reader :uuid
       attr_accessor :order_index
-      attr_accessor :style
-      attr_accessor :suit
-      attr_accessor :value
+      attr_reader :style
+      attr_reader :suit
+      attr_reader :value
       attr_accessor :is_drawn
 
       STYLES = [
@@ -44,9 +44,9 @@ module Aromancer
       def initialize(order_index, suit, value, style = :number)
         @uuid = FDot::Based.generate_uuid
         self.order_index = order_index.to_i
-        self.suit = suit.to_sym
-        self.value = value.to_i
-        self.style = style.to_sym
+        @suit = suit.to_sym
+        @value = value.to_i
+        @style = style.to_sym
         self.is_drawn = false
       end
 
@@ -202,9 +202,7 @@ module Aromancer
       end
 
       def self_sentence
-        return mathematica_sentence if mathematica? # this returns optional language override if self is mathematica
-
-        Aromancer::Memory::Dictionary.instance.sentences.values.select{|v| v.word_uuids.include?(self.uuid)}.first
+        @self_sentence ||= Aromancer::Memory::Dictionary.instance.sentences.values.select{|v| v.word_uuids.include?(self.uuid)}.first
       end
 
       # if self is used in a sentence,
@@ -221,12 +219,13 @@ module Aromancer
       end
 
       def possibilities
+        @for_type = nil
         return {
           word: self.json_word,
           for_type: possibility_for_type,
           options: []
         } if player.nil?
-
+        @self_sentence = nil
         writable = Aromancer::Memory::Writable.new(self.uuid)
         Aromancer::Memory::Dictionary.instance.writables[writable.uuid] = writable
         mapper = Proc.new{|action, o|
@@ -341,6 +340,7 @@ module Aromancer
                   word_id: self.uuid,
                   sentence: {
                     word_ids: [self.uuid, w.uuid],
+                    value: result_value,
                     is_stack: true
                   }
                 }
@@ -352,6 +352,7 @@ module Aromancer
                   sentence_id: self_sentence.uuid,
                   sentence: {
                     word_ids: self_sentence.word_uuids + [w.uuid],
+                    value: result_value,
                     is_stack: true
                   }
                 }
@@ -365,6 +366,7 @@ module Aromancer
                   sentence_id: s.uuid,
                   sentence: {
                     word_ids: s.word_uuids + [self.uuid],
+                    value: result_value,
                     is_stack: true
                   }
                 }
@@ -618,7 +620,7 @@ module Aromancer
                 }.any?
               )
             } + scroll_sentences.select{|ss|
-              (self_sentence.nil? || self_sentence.uuid != ss.uuid) &&
+              ((self_sentence.nil? && :scroll_sentence != possibility_for_type) || self_sentence.uuid != ss.uuid) &&
               self.absolute_value == ss.value && numeric_player_words.select{|pw|
                 pw.value == ss.value
               }.any?
@@ -631,7 +633,7 @@ module Aromancer
           return 0 unless number? && combined_with_word.number?
 
           # if the player currently has a mathematica applied, use it
-          force_language = Word.language_for_mathematica(player.current_language) unless player.current_language.nil?
+          force_language = player.current_language.style unless player.current_language.nil?
           language = force_language
 
           if language.nil?

@@ -20,14 +20,6 @@ module Aromancer
       attr_accessor :author_id
       attr_accessor :is_stack
       attr_accessor :value
-      attr_accessor :language
-
-      LANGUAGES = [
-        :plus,
-        :minus,
-        :times,
-        :over
-      ]
 
       def initialize(author_id, signature_word_uuid, is_stack, value, mathematica)
         @uuid = FDot::Based.generate_uuid
@@ -36,8 +28,11 @@ module Aromancer
         self.signature_word_uuid = signature_word_uuid
         self.mathematica_uuid = mathematica&.uuid
         self.is_stack = is_stack == true || is_stack == "true"
-        self.language = Aromancer::Memory::Word.language_for_mathematica(mathematica)
         self.configure_value!(value.to_i)
+      end
+
+      def language
+        Aromancer::Memory::Dictionary.instance.words[self.mathematica_uuid]&.style&.to_sym
       end
 
       def serialize!
@@ -48,8 +43,7 @@ module Aromancer
           mathematica_uuid: self.mathematica_uuid,
           author_id: self.author_id,
           is_stack: self.is_stack,
-          value: self.value,
-          language: self.language
+          value: self.value
         }
       end
 
@@ -84,14 +78,14 @@ module Aromancer
         @words = nil
         @value_display = nil
         self.word_uuids = self.word_uuids.uniq
-        self.configure_value!
+        self.configure_value! unless is_stack && !self.value.nil?
       end
 
       def to_s
         return @to_string_value unless @to_string_value.nil?
         sig = !signature.nil? ? signature.value_display + "(SIG)_" : ""
         wds = word_uuids.select{|word_uuid|
-          word_uuid != self.signature_word_uuid
+          word_uuid != self.signature_word_uuid && word_uuid != self.mathematica_uuid
         }.map{|word_uuid| Aromancer::Memory::Dictionary.instance.words[word_uuid].value_display}.join("_")
         stk = is_stack ? "_(STK)" : ""
         mth = "#{!mathematica.nil? ? mathematica.value_display : "#{Aromancer::UNICODE[:integral]}(#{Aromancer::UNICODE[:OPERATORS][:plus]})"}"
@@ -129,7 +123,7 @@ module Aromancer
               # clean up
               calc = (JSON.parse(writable_option.payload || "{}")["value"] || 0).to_i
             else
-              calc = vals.sum
+              calc = value_from_init || vals.sum
             end
           else
             calc = value_from_init || vals.max

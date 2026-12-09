@@ -15,13 +15,13 @@ module Aromancer
     class Writable
 
       attr_reader :uuid
-      attr_accessor :word_uuid
-      attr_accessor :writable_options
+      attr_reader :word_uuid
+      attr_reader :writable_options
 
       def initialize(word_uuid)
         @uuid = FDot::Based.generate_uuid
-        self.word_uuid = word_uuid
-        self.writable_options = {}
+        @word_uuid = word_uuid
+        @writable_options = {}
       end
 
       def write!

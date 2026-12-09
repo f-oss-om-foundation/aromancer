@@ -15,29 +15,29 @@ module Aromancer
     class Legend
       include Singleton
 
-      attr_accessor :status
-      attr_accessor :created_at
-      attr_accessor :updated_at
-      attr_accessor :dealer
-      attr_accessor :turn_player
-      attr_accessor :state_mutex
+      attr_reader :status
+      attr_reader :created_at
+      attr_reader :updated_at
+      attr_reader :dealer
+      attr_reader :turn_player
+      attr_reader :state_mutex
 
       def initialize
-        self.status = "started"
-        self.created_at = Time.now
-        self.updated_at = self.created_at
-        self.state_mutex = Mutex.new
+        @status = "started"
+        @created_at = Time.now
+        @updated_at = self.created_at
+        @state_mutex = Mutex.new
         Aromancer::Memory::Scroll.instance.add_record("#{self.class.name} #{self.status}")
 
         self.state_mutex.synchronize do
-          self.dealer = (self.created_at.to_i % 2 == 0 ? self.players.first : self.players.second)
+          @dealer = (self.created_at.to_i % 2 == 0 ? self.players.first : self.players.second)
           dealer_record_text = I18n.t("serverless.dealer_random", alias: self.dealer.alias)
           Aromancer::Prompt.say(dealer_record_text)
           Aromancer::Memory::Scroll.instance.add_record(dealer_record_text)
           if self.dealer == Aromancer::Memory::Player.instance
-            self.turn_player = Aromancer::Memory::Bot.instance
+            @turn_player = Aromancer::Memory::Bot.instance
           else
-            self.turn_player = Aromancer::Memory::Player.instance
+            @turn_player = Aromancer::Memory::Player.instance
           end
           turn_player_record_text = I18n.t("serverless.turn_player", alias: self.turn_player.alias)
           Aromancer::Prompt.say(turn_player_record_text)
@@ -73,14 +73,17 @@ module Aromancer
         end
       end
 
+      def set_turn_player!(player)
+        raise "invalid player!" unless self.players.include?(player)
+        @turn_player = player
+      end
+
       def self.toggle_turn_player!
         Aromancer::Memory::Scroll.instance.add_record("#{self.name}.#{__method__}")
         self.instance.state_mutex.synchronize do
-          if self.instance.turn_player == Aromancer::Memory::Bot.instance
-            self.instance.turn_player = Aromancer::Memory::Player.instance
-          else
-            self.instance.turn_player = Aromancer::Memory::Bot.instance
-          end
+          self.instance.set_turn_player!(
+            self.instance.turn_player == Aromancer::Memory::Bot.instance ? Aromancer::Memory::Player.instance : Aromancer::Memory::Bot.instance
+          )
         end
         Aromancer::Memory::Scroll.instance.add_record("set turn_player to #{self.instance.turn_player.alias}")
         if self.instance.players.all?{|player| player.unspoken_words.empty?}
@@ -185,7 +188,7 @@ module Aromancer
 
         {
           stream: keys.map{|k|
-            "[#{k}]: #{Aromancer::Memory::Scroll.instance.records[k]}"
+            Aromancer::Memory::Scroll.instance.records[k].to_s
           }
         }.to_json
       end
@@ -207,13 +210,11 @@ module Aromancer
           end
         end
 
-        # self.instance.turn_player.player_mutex.synchronize do
-          if writable_option.nil?
-            writable.write!
-          else
-            writable_option.write!
-          end
-        # end
+        if writable_option.nil?
+          writable.write!
+        else
+          writable_option.write!
+        end
 
         Aromancer::Storage.instance.clear_cache!
         self.instance.state_mutex.synchronize do
@@ -222,9 +223,7 @@ module Aromancer
       end
 
       def self.possibilities(selected_word_id)
-        # self.instance.state_mutex.synchronize do
-          Aromancer::Memory::Dictionary.instance.words[selected_word_id].possibilities.to_json
-        # end
+        Aromancer::Memory::Dictionary.instance.words[selected_word_id].possibilities.to_json
       end
 
     end

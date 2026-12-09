@@ -27,15 +27,15 @@ module Aromancer
       include Singleton
 
       attr_reader :uuid
-      attr_accessor :words
-      attr_accessor :sentences
-      attr_accessor :writables
-      attr_accessor :ordered_queue
+      attr_reader :words
+      attr_reader :sentences
+      attr_reader :writables
+      attr_reader :ordered_queue
 
       def initialize
         @uuid = FDot::Based.generate_uuid
+        @writables = {}
         self.generate
-        self.writables = {}
         Aromancer::Memory::Scroll.instance.add_record("#{self.class.name} initialization complete.")
       end
 
@@ -86,6 +86,10 @@ module Aromancer
         top
       end
 
+      def clear_writables!
+        @writables = {}
+      end
+
       def create_sentence!(
         author_id,
         signature_word_uuid,
@@ -95,16 +99,16 @@ module Aromancer
       )
         new_sentence = Aromancer::Memory::Sentence.new(author_id, signature_word_uuid, is_stack, value, mathematica)
         self.sentences[new_sentence.uuid] = new_sentence
-        Aromancer::Memory::Scroll.process_sentence(new_sentence)
+
         new_sentence
       end
 
       private
 
       def generate
-        self.words = {}
-        self.sentences = {}
-        self.ordered_queue = nil
+        @words = {}
+        @sentences = {}
+        @ordered_queue = nil
         order_index_counter = 0
         Aromancer::Memory::Word::SUITS.each do |current_suit|
           total_words = 14
@@ -143,27 +147,40 @@ module Aromancer
           else # minor arcana
             1..total_words.times do |i|
               i = i + 1
-              new_word = Aromancer::Memory::Word.new(
-                order_index_counter,
-                current_suit,
-                i
-              )
-              order_index_counter += 1
+              s = nil
+              v = nil
+              new_word = nil
               case i
               when 11
-                new_word.style = :page
-                new_word.value = 0
+                s = :page
+                v = 0
               when 12
-                new_word.style = :knight
-                new_word.value = 0
+                s = :knight
+                v = 0
               when 13
-                new_word.style = :queen
-                new_word.value = 0
+                s = :queen
+                v = 0
               when 14
-                new_word.style = :king
-                new_word.value = 0
+                s = :king
+                v = 0
               end
 
+              if v == 0 && !s.nil?
+                # (order_index, suit, value, style = :number)
+                new_word = Aromancer::Memory::Word.new(
+                  order_index_counter,
+                  current_suit,
+                  v,
+                  s
+                )
+              else
+                new_word = Aromancer::Memory::Word.new(
+                  order_index_counter,
+                  current_suit,
+                  i
+                )
+              end
+              order_index_counter += 1
               self.words[new_word.uuid] = new_word
             end
           end
@@ -187,10 +204,10 @@ module Aromancer
         SecureRandom.rand(22..SecureRandom.rand(33..44)).times do
           shuffled = shuffled.shuffle
         end
-        self.ordered_queue = shuffled.map{|order_index|
+        @ordered_queue = shuffled.map{|order_index|
           word_instance = self.words.values.filter{|v| v.order_index == order_index}
           if word_instance.count > 1
-            raise "invalid shuffle! #{shuffled} at #{order_index}. cannot have > 1 order_index per word!"
+            raise "invalid shuffle! #{shuffled} at #{order_index}. cannot have > 1 order_index per word! #{word_instance}"
           end
           word_instance = word_instance.first
           word_instance.uuid

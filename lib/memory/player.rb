@@ -17,36 +17,35 @@ module Aromancer
 
       attr_accessor :status
       attr_accessor :active_legend_id
-      attr_accessor :id
-      attr_accessor :alias
-      attr_accessor :api_key
-      attr_accessor :user_id
-      attr_accessor :created_at
-      attr_accessor :updated_at
-      attr_accessor :unspoken_words
-      attr_accessor :signed_sentences
+      attr_reader :id
+      attr_reader :alias
+      attr_reader :api_key
+      attr_reader :user_id
+      attr_reader :created_at
+      attr_reader :updated_at
+      attr_reader :unspoken_words
+      attr_reader :signed_sentences
       attr_accessor :mathematica_uuid
-      attr_accessor :player_mutex
+      attr_reader :player_mutex
 
       UPDATE_PARAMS = [
         :status,
-        :active_legend_id,
-        :api_key
+        :active_legend_id
       ]
 
       def initialize(jsonData = {})
         self.status = "playing"
         self.active_legend_id = 1
-        self.id = 1
-        self.alias = :memory_player
-        self.api_key = :memory_api_key
-        self.user_id = 1
-        self.created_at = jsonData["created_at"] || Time.now
-        self.updated_at = jsonData["updated_at"] || Time.now
-        self.unspoken_words = []
-        self.signed_sentences = []
+        @id = 1
+        @alias = :memory_player
+        @api_key = :memory_api_key
+        @user_id = 1
+        @created_at = jsonData["created_at"] || Time.now
+        @updated_at = jsonData["updated_at"] || Time.now
+        @unspoken_words = []
+        @signed_sentences = []
         self.mathematica_uuid = nil
-        self.player_mutex = Mutex.new
+        @player_mutex = Mutex.new
       end
 
       def serialize!
@@ -120,20 +119,16 @@ module Aromancer
         words = [],
         sign = false,
         is_stack = false,
-        entry: nil
+        record_text = ""
       )
         is_playing_turn = false
         sentence = nil
-        # entry = active_legend.current.entries.find_by(id: entry&.id) || active_legend.current.entries.create(
-        #   player: self,
-        #   word: word,
-        #   description: "#{self.alias}_submit_turn_#{word.value_display}."
-        # )
+
         # player is adding their own word to the scroll
         is_playing_turn = self.unspoken_words.include?(word.uuid) || words.any?{|w| self.unspoken_words.include?(w.uuid)}
 
         if words.any?
-          # entry_desc = ""
+          record_text = ""
           sentence = Aromancer::Memory::Dictionary.instance.sentences[sentence_id]
           if sentence.nil?
             sentence = Aromancer::Memory::Dictionary.instance.create_sentence!(
@@ -143,18 +138,17 @@ module Aromancer
               word.value, # value
               current_language # mathematica
             )
-            # entry_desc = "#{self.alias}_created_sentence_==>>_"
+            record_text = "#{self.alias}_created_sentence_==>>_"
           else
-            # entry_desc = "#{self.alias}_modified_sentence:#{sentence.value_display}_==>>_"
+            record_text = "#{self.alias}_modified_sentence:#{sentence.value_display}_==>>_"
             if sign
               sentence.signature_word_uuid = word.uuid
-              # entry_desc = "#{self.alias}_signed_sentence_==>>_"
+              record_text = "#{self.alias}_signed_sentence_==>>_"
             end
             sentence.author_id = self.id
             sentence.is_stack = is_stack
             unless current_language.nil?
               sentence.mathematica_uuid = current_language.uuid
-              sentence.language = Aromancer::Memory::Word.language_for_mathematica(current_language)
             end
           end
 
@@ -174,12 +168,20 @@ module Aromancer
         end # if words.any?
 
         if is_playing_turn
-          Aromancer::Memory::Dictionary.instance.writables = {}
+          Aromancer::Memory::Dictionary.instance.clear_writables!
           # if no sentence, add word to scroll
           Aromancer::Prompt.say("#{self.class.name} submitting #{word}")
           Aromancer::Memory::Scroll.submit_turn(word, sentence)
+          Aromancer::Memory::Scroll.instance.add_record(
+            "#{record_text}#{sentence.to_s}",
+            sentence.word_uuids
+          ) unless sentence.nil? && record_text.empty?
         elsif !sentence.nil?
           Aromancer::Memory::Scroll.process_sentence(sentence)
+          Aromancer::Memory::Scroll.instance.add_record(
+            "#{record_text}#{sentence.to_s}",
+            sentence.word_uuids
+          ) unless record_text.empty?
         end
         Aromancer::Storage.instance.clear_cache!
       end

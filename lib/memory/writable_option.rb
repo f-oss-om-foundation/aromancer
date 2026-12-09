@@ -32,18 +32,18 @@ module Aromancer
         parsed = JSON.parse(payload).symbolize_keys
         body = (parsed[:body] || {})
         Aromancer::Memory::Scroll.instance.current_writable_option = self
-        Aromancer::Prompt.say("writing writable option: #{body}")
+        Aromancer::Prompt.say("writing writable option: #{body}") if Aromancer::Storage.get_preference(:debug)
         if parsed[:http_verb] == :put.to_s
           Aromancer::Memory::Arena.process_arena_update(
             body,
-            Aromancer::Memory::Legend.instance.turn_player
-            #, entry_text: parsed[:entry_text].strip.gsub(" ", "_")
+            Aromancer::Memory::Legend.instance.turn_player,
+            parsed[:entry_text].strip.gsub(" ", "_")
           )
         else
           Aromancer::Memory::Arena.process_arena_create(
             body,
-            Aromancer::Memory::Legend.instance.turn_player
-            #, entry_text: parsed[:entry_text].strip.gsub(" ", "_")
+            Aromancer::Memory::Legend.instance.turn_player,
+            parsed[:entry_text].strip.gsub(" ", "_")
           )
         end
       end
