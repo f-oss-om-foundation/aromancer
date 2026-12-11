@@ -33,15 +33,15 @@ module Aromancer
         :active_legend_id
       ]
 
-      def initialize(jsonData = {})
+      def initialize
         self.status = "playing"
         self.active_legend_id = 1
         @id = 1
         @alias = :memory_player
         @api_key = :memory_api_key
         @user_id = 1
-        @created_at = jsonData["created_at"] || Time.now
-        @updated_at = jsonData["updated_at"] || Time.now
+        @created_at = Time.now
+        @updated_at = Time.now
         @unspoken_words = []
         @signed_sentences = []
         self.mathematica_uuid = nil
@@ -49,11 +49,49 @@ module Aromancer
       end
 
       def serialize!
-        {
-          id: self.id,
-          unspoken_words: self.unspoken_words,
-          signed_sentences: self.signed_sentences,
-          mathematica_uuid: self.mathematica_uuid
+        result = {}
+        self.class.serialize_keys.map{|k| result[k] = self.send(k)}
+        result
+      end
+
+      def self.serialize_keys
+        [
+          :id,
+          :unspoken_words,
+          :signed_sentences,
+          :mathematica_uuid
+        ]
+      end
+
+      def self.deserialized_instance!(initialize_data)
+        raise "invalid initialize_data! #{initialize_data}" unless initialize_data.kind_of?(Hash) &&
+          self.valid_initialize_data?(initialize_data)
+
+        player_instance = Aromancer::Memory::Player.instance
+        if initialize_data["id"] != 1
+          player_instance = Aromancer::Memory::Bot.instance
+        end
+        player_instance.load(initialize_data)
+      end
+
+      def load(initialize_data)
+        @created_at = initialize_data["created_at"] || Time.now
+        @updated_at = initialize_data["updated_at"] || Time.now
+        @unspoken_words = initialize_data["unspoken_words"] || []
+        @signed_sentences = initialize_data["signed_sentences"] || []
+        self.mathematica_uuid = initialize_data["mathematica_uuid"] || nil
+      end
+
+      def self.valid_initialize_data?(initialize_data)
+        self.serialize_keys.all?{|k|
+          case k
+          when :id
+            return [1, 2].include?(initialize_data[k.to_s])
+          when :unspoken_words, :signed_sentences
+            return initialize_data[k.to_s].kind_of?(Array)
+          else
+            return true
+          end
         }
       end
 

@@ -41,8 +41,8 @@ module Aromancer
         :mathematica
       ]
 
-      def initialize(order_index, suit, value, style = :number)
-        @uuid = FDot::Based.generate_uuid
+      def initialize(order_index, suit, value, style = :number, override_uuid: nil)
+        @uuid = override_uuid || FDot::Based.generate_uuid
         self.order_index = order_index.to_i
         @suit = suit.to_sym
         @value = value.to_i

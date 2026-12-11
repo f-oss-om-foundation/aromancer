@@ -25,12 +25,12 @@ module Aromancer
 
       def to_s
         "[#{timestamp}]".ljust(timestamp.to_s.length + 11) +
-        text +
-        (
-          self.word_uuids.any? ? "[#{self.word_uuids.map{|word_uuid|
-            Aromancer::Memory::Dictionary.instance.words[word_uuid].value_display
-          }.join(",")}]" : ""
-        )
+        text
+        # (
+        #   self.word_uuids.any? ? "#{self.word_uuids.map{|word_uuid|
+        #     Aromancer::Memory::Dictionary.instance.words[word_uuid].value_display
+        #   }.join(",")}>" : ""
+        # )
       end
 
       def serialize!
@@ -39,6 +39,20 @@ module Aromancer
           word_uuids: self.word_uuids.uniq,
           text: self.text,
         }
+      end
+
+      def self.deserialized_records(initialize_data)
+        raise "invalid initialize_data! #{initialize_data}" unless initialize_data.kind_of?(Array)
+
+        result = {}
+        initialize_data.each{|record_data|
+          result[record_data["timestamp"].to_s] = Aromancer::Memory::Record.new(
+            record_data["text"],
+            record_data["word_uuids"],
+            timestamp: record_data["timestamp"]
+          )
+        }
+        result
       end
 
     end

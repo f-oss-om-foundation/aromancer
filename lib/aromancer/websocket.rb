@@ -27,9 +27,7 @@ module Aromancer
     end
 
     def connect
-      if Aromancer::Cli.instance.is_serverless
-        return Aromancer::Memory::Server.connect_serverless_websockets
-      end
+      return if Aromancer::Cli.instance.is_serverless
 
       if !self.socket.nil? && self.socket.closed?
         disconnect

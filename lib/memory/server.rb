@@ -15,15 +15,9 @@ module Aromancer
     class Server
       include Singleton
 
-      attr_accessor :in_game
-
       def initialize
-        self.in_game = false
-        Aromancer::Memory::Legend.instance
-      end
-
-      def self.connect_serverless_websockets
-        self.instance.in_game = true
+        Aromancer::Memory::Legend.instance.start! if !Aromancer::Cli.instance.is_login &&
+          :created.to_s == Aromancer::Memory::Legend.instance.status
       end
 
       def self.sign_in(email_address, password)

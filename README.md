@@ -12,10 +12,22 @@
 ##### __current version:__
 [![Gem Version](https://badge.fury.io/rb/aromancer.svg)](https://badge.fury.io/rb/aromancer)
 
+
 ```json
-{"tldr": "aromancer is a unix tarot card game."}
+{
+  "tldr": "aromancer is a unix tarot card game.",
+  "v0.1.1": [
+    "serverless gameplay",
+    "runs in local user memory only",
+    "removes aromancer_serve dependency"
+  ]
+}
 ```
 
+### `aromancer_serve` gameplay
+> `aromancer_serve` is built such that it can be hosted
+> over http. the simplest implementation of this is to
+> run `aromancer_serve` locally and then run the gem on the same system.
 ```bash
 gem install aromancer && aromancer serve
 ```
@@ -24,7 +36,14 @@ gem install aromancer && aromancer serve
 aromancer
 ```
 #### `in-game`
-> go to `configure` and verify settings
+> go to `configure` to modify `aromancer_serve` connection details
+
+### `serverless` gameplay
+> note: running serverless gameplay will overwrite
+> any existing game data and user configuration.
+```bash
+aromancer serverless
+```
 
 ![aromancer screenshot](./screenshot.png)
 

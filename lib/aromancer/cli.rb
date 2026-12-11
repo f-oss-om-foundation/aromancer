@@ -23,6 +23,7 @@ module Aromancer
     attr_accessor :ws_busy, :ws_thread
     attr_accessor :running_dimension
     attr_accessor :is_serverless
+    attr_reader :is_login
 
     RENDER_DELAY = 0.1
 
@@ -32,6 +33,7 @@ module Aromancer
       self.last_render = 0
       self.error_timeout = Time.now.to_i
       self.is_serverless = false
+      @is_login = false
 
       Thread.main[:route] = :authentication
       Thread.main[:menu_runners] = {}
@@ -47,6 +49,10 @@ module Aromancer
       end
     end
 
+    def set_is_login!
+      @is_login = true
+    end
+
     def self.run_serverless(dimension = :default)
       self.instance.is_serverless = true
       self.run(dimension)
@@ -54,7 +60,7 @@ module Aromancer
 
     # user entry point
     def self.run(dimension = :default)
-      if self.instance.is_serverless || (
+      if (self.instance.is_serverless && !self.instance.is_login) || (
         !self.instance.is_serverless &&
         Aromancer::Storage.instance.get_key(:server_url_host) == :memory.to_s
       )
@@ -79,6 +85,7 @@ module Aromancer
 
       self.instance.start_ui_thread
       self.instance.start_ws_thread
+
       loop do
         begin
 

@@ -64,6 +64,69 @@ module Aromancer
         }
       end
 
+      def self.serialize_keys
+        [
+          :uuid,
+          :words,
+          :sentences,
+          :ordered_queue
+        ]
+      end
+
+      def load(initialize_data)
+        raise "invalid initialize_data! #{initialize_data}" unless initialize_data.kind_of?(Hash) &&
+          self.class.valid_initialize_data?(initialize_data)
+
+        @uuid = initialize_data["uuid"]
+        @words = {}
+        initialize_data["words"].each{|word_data|
+          new_word_instance = Aromancer::Memory::Word.new(
+            word_data["order_index"],
+            word_data["suit"],
+            word_data["value"],
+            word_data["style"],
+            override_uuid: word_data["uuid"]
+          )
+          @words[new_word_instance.uuid] = new_word_instance
+        }
+        initialize_data["sentences"].each{|sentence_data|
+          self.create_sentence!(
+            sentence_data["author_id"],
+            sentence_data["signature_word_uuid"],
+            sentence_data["is_stack"],
+            sentence_data["value"],
+            @words[sentence_data["mathematica_uuid"]],
+            override_uuid: sentence_data["uuid"],
+            word_uuids: sentence_data["word_uuids"]
+          )
+        }
+
+        raise "invalid ordered_queue #{ordered_queue}" unless initialize_data["ordered_queue"].all?{|word_uuid|
+          @words[word_uuid]&.kind_of?(Aromancer::Memory::Word)
+        }
+        @ordered_queue = initialize_data["ordered_queue"]
+      end
+
+      def self.valid_initialize_data?(initialize_data)
+        self.serialize_keys.all?{|k|
+          case k
+          when :words
+            return initialize_data[k.to_s].kind_of?(Array) &&
+              initialize_data[k.to_s].count == self.instance.words.keys.count &&
+              initialize_data[k.to_s].all?{|word_data|
+                # ensure all words are present using existing words generated at initialize
+                !self.instance.words.select{|wk, wv|
+                  wv.value == word_data["value"] &&
+                  wv.style == word_data["suit"]&.to_sym &&
+                  wv.style == word_data["style"]&.to_sym
+                }.first.nil?
+              }
+          else
+            return true
+          end
+        }
+      end
+
       def deal_one_word(player)
         word = get_top_word
 
@@ -95,9 +158,19 @@ module Aromancer
         signature_word_uuid,
         is_stack,
         value,
-        mathematica
+        mathematica,
+        override_uuid: nil,
+        word_uuids: nil
       )
-        new_sentence = Aromancer::Memory::Sentence.new(author_id, signature_word_uuid, is_stack, value, mathematica)
+        new_sentence = Aromancer::Memory::Sentence.new(
+          author_id,
+          signature_word_uuid,
+          is_stack,
+          value,
+          mathematica,
+          override_uuid: override_uuid,
+          word_uuids: word_uuids
+        )
         self.sentences[new_sentence.uuid] = new_sentence
 
         new_sentence
@@ -108,7 +181,7 @@ module Aromancer
       def generate
         @words = {}
         @sentences = {}
-        @ordered_queue = nil
+        @ordered_queue = []
         order_index_counter = 0
         Aromancer::Memory::Word::SUITS.each do |current_suit|
           total_words = 14

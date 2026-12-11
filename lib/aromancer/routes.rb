@@ -46,6 +46,7 @@ module Aromancer
 
     def self.authentication
       if Aromancer::Cli.instance.is_serverless
+        Aromancer::Memory::Server.instance if Aromancer::Cli.instance.is_serverless
         Aromancer::Storage.set_player(JSON.parse(
           Aromancer::Http.sign_in(
             :memory_player,
@@ -211,9 +212,9 @@ module Aromancer
         menu_options = [
           {
             name: I18n.t(
-              "serverless.#{Aromancer::Memory::Server.instance.in_game ? :continue : :start}"
+              "serverless.continue"
             ),
-            value: :start
+            value: :continue
           }
         ]
       else
@@ -232,7 +233,7 @@ module Aromancer
       ]
 
       Thread.main[:menu_runners][__method__.to_sym] = [
-        {value: :start, proc: Proc.new{
+        {value: :continue, proc: Proc.new{
           raise "invalid runner!" unless Aromancer::Cli.instance.is_serverless
           Aromancer::Api.get_legends
           Aromancer::Api.set_active_legend_id(Aromancer::Storage.get_legends.first["id"])

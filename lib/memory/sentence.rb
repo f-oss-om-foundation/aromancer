@@ -21,10 +21,10 @@ module Aromancer
       attr_accessor :is_stack
       attr_accessor :value
 
-      def initialize(author_id, signature_word_uuid, is_stack, value, mathematica)
-        @uuid = FDot::Based.generate_uuid
+      def initialize(author_id, signature_word_uuid, is_stack, value, mathematica, override_uuid: nil, word_uuids: nil)
+        @uuid = override_uuid || FDot::Based.generate_uuid
         self.author_id = author_id
-        self.word_uuids = []
+        self.word_uuids = word_uuids || []
         self.signature_word_uuid = signature_word_uuid
         self.mathematica_uuid = mathematica&.uuid
         self.is_stack = is_stack == true || is_stack == "true"

@@ -15,8 +15,9 @@ require_relative "./player"
 module Aromancer
   module Memory
     class Bot < Aromancer::Memory::Player
-      def initialize(jsonData = {})
-        super(jsonData)
+
+      def initialize
+        super
 
         @id = 2
         @alias = :memory_bot
@@ -24,30 +25,28 @@ module Aromancer
       end
 
       def submit_turn!
-        Thread.new{
-          return unless Aromancer::Memory::Legend.instance.turn_player.id == self.id
-          # todo:
-          # check if any sentences can be combined
-          option = get_best_option
-          handled = false
-          if ![true, false].include?(option) && !option.nil?
-            writable_option = nil
-            Aromancer::Memory::Dictionary.instance.writables.values.each{|writable|
-              writable_option = writable.writable_options[option[:uuid]] if writable_option.nil?
-            }
+        return unless Aromancer::Memory::Legend.instance.turn_player.id == self.id
+        # todo:
+        # check if any sentences can be combined
+        option = get_best_option
+        handled = false
+        if ![true, false].include?(option) && !option.nil?
+          writable_option = nil
+          Aromancer::Memory::Dictionary.instance.writables.values.each{|writable|
+            writable_option = writable.writable_options[option[:uuid]] if writable_option.nil?
+          }
 
-            if !writable_option.nil?
-              writable_option.write!
-              handled = true
-            end
+          if !writable_option.nil?
+            writable_option.write!
+            handled = true
           end
+        end
 
-          unless handled || option == true
-            submit_turn(
-              Aromancer::Memory::Dictionary.instance.words[self.unspoken_words.sample]
-            )
-          end
-        }
+        unless handled || option == true
+          submit_turn(
+            Aromancer::Memory::Dictionary.instance.words[self.unspoken_words.sample]
+          )
+        end
       end
 
       private
@@ -100,7 +99,6 @@ module Aromancer
             option = poss
           end
         }
-
         option
       end
 

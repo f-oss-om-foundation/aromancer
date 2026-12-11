@@ -20,17 +20,94 @@ module Aromancer
       attr_reader :updated_at
       attr_reader :dealer
       attr_reader :turn_player
+      attr_reader :winner
       attr_reader :state_mutex
+      attr_accessor :aromancer_override_path
+      attr_accessor :write_state_callback
+
+      def self.initialize_with_data(override_path, write_state_callback, serialized_data)
+        begin
+          Aromancer::Cli.instance.set_is_login!
+          self.instance.aromancer_override_path = override_path # todo: not used
+          self.instance.write_state_callback = write_state_callback
+          self.instance.continue!(serialized_data)
+        rescue StandardError => e
+          raise e
+        end
+      end
 
       def initialize
-        @status = "started"
+        @status = "created"
         @created_at = Time.now
         @updated_at = self.created_at
         @state_mutex = Mutex.new
-        Aromancer::Memory::Scroll.instance.add_record("#{self.class.name} #{self.status}")
+        @dealer = self.players.first
+        @turn_player = self.players.first
+        @winner = nil
+      end
 
+      def continue!(initialize_data)
+        return start! unless initialize_data.kind_of?(Hash) &&
+          !initialize_data.empty?
         self.state_mutex.synchronize do
-          @dealer = (self.created_at.to_i % 2 == 0 ? self.players.first : self.players.second)
+          [
+            :status,
+            :dealer_id,
+            :turn_player_id,
+            :dictionary,
+            :scroll,
+            :players,
+            :updated_at,
+            :created_at
+          ].each{|k|
+            raise "missing initialize_data key! #{k}" unless initialize_data.keys.include?(k.to_s)
+            key_data = initialize_data[k.to_s]
+
+            case k
+            when :dictionary
+              Aromancer::Memory::Dictionary.instance.load(key_data)
+            when :scroll
+              Aromancer::Memory::Scroll.instance.load(key_data)
+            when :players
+              players = key_data
+              raise "invalid player count! #{players}" unless players.kind_of?(Array) && players.count == 2
+              players.each{|player_data|
+                Aromancer::Memory::Player.deserialized_instance!(player_data)
+              }
+            when :status
+              @status = key_data
+            when :dealer_id
+              if key_data.to_i == 1
+                @dealer = Aromancer::Memory::Player.instance
+              else
+                @dealer = Aromancer::Memory::Bot.instance
+              end
+            when :turn_player_id
+              if key_data.to_i == 1
+                @turn_player = Aromancer::Memory::Player.instance
+              else
+                @turn_player = Aromancer::Memory::Bot.instance
+              end
+            when :updated_at, :created_at
+              # todo: parse time
+              # noop
+            else
+              self.send("#{k}=", initialize_data[k.to_s])
+            end
+          }
+        end
+
+        if self.turn_player == Aromancer::Memory::Bot.instance
+          Aromancer::Memory::Bot.instance.submit_turn!
+        end
+      end
+
+      def start!
+        self.state_mutex.synchronize do
+          @status = "started"
+          Aromancer::Memory::Scroll.instance.add_record("#{self.class.name} #{self.status}")
+
+          @dealer = ((Time.now.to_i * SecureRandom.rand(3..7)) % 2 == 0 ? self.players.first : self.players.second)
           dealer_record_text = I18n.t("serverless.dealer_random", alias: self.dealer.alias)
           Aromancer::Prompt.say(dealer_record_text)
           Aromancer::Memory::Scroll.instance.add_record(dealer_record_text)
@@ -47,11 +124,61 @@ module Aromancer
 
         if self.turn_player == Aromancer::Memory::Bot.instance
           Aromancer::Memory::Bot.instance.submit_turn!
+        else
+          Thread.main[:route] = :legend_menu
         end
+        Aromancer::Storage.instance.clear_cache!
+        Aromancer::Api.load_arena
       end
 
       def complete!
-        raise "todo: implement #{self.class.name}.#{__method__}"
+        self.state_mutex.synchronize do
+          @status = "completed"
+          sweepable_words = Aromancer::Memory::Scroll.instance.spoken_words.map{|word_uuid|
+            Aromancer::Memory::Dictionary.instance.words[word_uuid]
+          }
+          sweepable_sentences = Aromancer::Memory::Scroll.instance.unsigned_sentences.map{|sentence_uuid|
+            Aromancer::Memory::Dictionary.instance.sentences[sentence_uuid]
+          }
+          unless sweepable_words.empty? && sweepable_sentences.empty?
+            scroll_sweeper = Aromancer::Memory::Dictionary.instance.sentences.values.select{|sentence|
+              (sentence.word_uuids & Aromancer::Memory::Scroll.instance.records[
+                Aromancer::Memory::Scroll.instance.records.select{|k, v|
+                  !v.word_uuids.empty?
+                }.keys.map{|k| k.to_f}.max.to_s
+              ].word_uuids).count == sentence.word_uuids.count
+            }.first&.author
+            # create new sentence with params
+            sweeper_sentence = Aromancer::Memory::Dictionary.instance.create_sentence!(
+              scroll_sweeper.id, # author_id
+              sweepable_words.first.uuid ||
+                sweepable_sentences.first.word_uuids.first, # signature_word_uuid
+              false,
+              0,
+              nil
+            )
+            sweepable_words.each{|w| sweeper_sentence.word_uuids << w.uuid}
+            sweepable_sentences.each{|s| s.word_uuids.each{|w| sweeper_sentence.word_uuids << w}}
+            sweepable_sentences.each{|s|
+              Aromancer::Memory::Scroll.instance.unsigned_sentences.delete(s.uuid)
+              Aromancer::Memory::Dictionary.instance.sentences.delete(s.uuid)
+            }
+            Aromancer::Memory::Scroll.process_sentence(sweeper_sentence)
+            Aromancer::Memory::Scroll.instance.add_record(
+              "adding sweeper sentence to #{scroll_sweeper.alias}'s signed_sentences",
+              sweeper_sentence.word_uuids
+            )
+          end
+        end
+
+        if Aromancer::Memory::Player.instance.current_score > Aromancer::Memory::Bot.instance.current_score
+          @winner = Aromancer::Memory::Player.instance
+        else
+          @winner = Aromancer::Memory::Bot.instance
+        end
+
+        @status = "completed"
+        Aromancer::Memory::Scroll.instance.add_record("#{self.class.name} #{self.status}")
       end
 
       def dequeue_words!
@@ -74,7 +201,7 @@ module Aromancer
       end
 
       def set_turn_player!(player)
-        raise "invalid player!" unless self.players.include?(player)
+        raise "invalid player! #{player}" unless self.players.include?(player)
         @turn_player = player
       end
 
@@ -112,15 +239,22 @@ module Aromancer
 
       def serialize!
         serialized_data = {
+          status: self.status,
           dealer_id: self.dealer.id,
           turn_player_id: self.turn_player.id,
           dictionary: Aromancer::Memory::Dictionary.instance.serialize!,
           scroll: Aromancer::Memory::Scroll.instance.serialize!,
-          players: self.players.map{|p| p.serialize!}
+          players: self.players.map{|p| p.serialize!},
+          updated_at: self.updated_at,
+          created_at: self.created_at
         }
-        File.open(Aromancer::Storage.serverless_serialized_filepath, "w") do |f|
-          f.write(serialized_data.to_json)
-          f.flush
+        if self.write_state_callback.nil?
+          File.open(Aromancer::Storage.serverless_serialized_filepath, "w") do |f|
+            f.write(serialized_data.to_json)
+            f.flush
+          end
+        else
+          self.write_state_callback.call(serialized_data)
         end
       end
 
@@ -158,6 +292,7 @@ module Aromancer
       end
 
       def self.get_arena
+        return self.instance.final_state_json if self.instance.status == "completed"
         p = Aromancer::Memory::Player.instance.json(false)
         b = Aromancer::Memory::Bot.instance.json(false)
         d = self.instance.dealer.id == Aromancer::Memory::Player.instance.id ? p : b
@@ -179,6 +314,18 @@ module Aromancer
           sentences: Aromancer::Memory::Scroll.instance.unsigned_sentences.map{|sentence_uuid|
             Aromancer::Memory::Dictionary.instance.sentences[sentence_uuid].json_sentence
           },
+        }.to_json
+      end
+
+      def final_state_json
+        {
+          title: "#{self.status}",
+          players: self.players.map{|player| player.json(false)},
+          winner: @winner&.alias,
+          dealer: nil,
+          turn_player: nil,
+          scroll_words: [],
+          sentences: []
         }.to_json
       end
 

@@ -36,6 +36,22 @@ module Aromancer
         }
       end
 
+      def self.serialize_keys
+        [
+          :records,
+          :spoken_words,
+          :unsigned_sentences
+        ]
+      end
+
+      def load(initialize_data)
+        raise "invalid initialize_data! #{initialize_data}" unless initialize_data.kind_of?(Hash)
+
+        @records = Aromancer::Memory::Record.deserialized_records(initialize_data["records"])
+        @spoken_words = initialize_data["spoken_words"] || []
+        @unsigned_sentences = initialize_data["unsigned_sentences"] || []
+      end
+
       def add_record(text, word_uuids = [])
         new_record = Aromancer::Memory::Record.new(text, word_uuids.dup)
         raise "invalid record! #{word_uuids} #{text} #{new_record}" if self.records.keys.include?(new_record.timestamp.to_s)
@@ -88,35 +104,37 @@ module Aromancer
         player_unspoken_words = Aromancer::Memory::Legend.instance.turn_player.unspoken_words
         raise "invalid player submission!" unless player_unspoken_words.include?(word.uuid)
 
-        self.instance.add_record(
-          "removing #{word.value_display} from #{Aromancer::Memory::Legend.instance.turn_player.alias}'s unspoken_words",
-          [word.uuid]
-        )
-        Aromancer::Memory::Legend.instance.turn_player.unspoken_words.delete(word.uuid)
+        Aromancer::Memory::Legend.instance.state_mutex.synchronize do
+          self.instance.add_record(
+            "removing #{word.value_display} from #{Aromancer::Memory::Legend.instance.turn_player.alias}'s unspoken_words",
+            [word.uuid]
+          )
+          Aromancer::Memory::Legend.instance.turn_player.unspoken_words.delete(word.uuid)
 
-        if word.mathematica?
-          self.instance.add_record(
-            "setting #{Aromancer::Memory::Legend.instance.turn_player.alias}'s language to #{word.style}",
-            [word.uuid]
-          )
-          Aromancer::Memory::Legend.instance.turn_player.mathematica_uuid = word.uuid
-        elsif !sentence.nil?
-          # unset language override if sentence is present
-          if !Aromancer::Memory::Legend.instance.turn_player.current_language.nil?
+          if word.mathematica?
             self.instance.add_record(
-              "resetting #{Aromancer::Memory::Legend.instance.turn_player.alias}'s language to :plus"
+              "setting #{Aromancer::Memory::Legend.instance.turn_player.alias}'s language to #{word.style}",
+              [word.uuid]
             )
-            Aromancer::Memory::Legend.instance.turn_player.mathematica_uuid = nil
+            Aromancer::Memory::Legend.instance.turn_player.mathematica_uuid = word.uuid
+          elsif !sentence.nil?
+            # unset language override if sentence is present
+            if !Aromancer::Memory::Legend.instance.turn_player.current_language.nil?
+              self.instance.add_record(
+                "resetting #{Aromancer::Memory::Legend.instance.turn_player.alias}'s language to :plus"
+              )
+              Aromancer::Memory::Legend.instance.turn_player.mathematica_uuid = nil
+            end
+            self.process_sentence(sentence)
+          elsif !self.instance.spoken_words.include?(word.uuid)
+            self.instance.add_record(
+              "adding #{word.value_display} to #{self.name}'s spoken_words",
+              [word.uuid]
+            )
+            self.instance.spoken_words << word.uuid
           end
-          self.process_sentence(sentence)
-        elsif !self.instance.spoken_words.include?(word.uuid)
-          self.instance.add_record(
-            "adding #{word.value_display} to #{self.name}'s spoken_words",
-            [word.uuid]
-          )
-          self.instance.spoken_words << word.uuid
+          self.instance.current_writable_option = nil
         end
-        self.instance.current_writable_option = nil
         Aromancer::Memory::Legend.toggle_turn_player!
       end
     end

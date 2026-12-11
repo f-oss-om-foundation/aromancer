@@ -18,6 +18,7 @@ module Aromancer
   FONT = TTY::Font.new(:standard)
   DATE_FORMAT = "%A %d %b %Y %I:%M:%S %p"
   TIME_FORMAT = "%I:%M:%S %p"
+  FOLDER_NAME = ".aromancer"
 
   UNICODE = {
     OPERATORS: {
@@ -42,7 +43,10 @@ module Aromancer
   end
 
   def self.home_directory
-    "#{`echo $HOME`.strip}/.aromancer"
+    File.join(
+      ENV["HOME"],
+      Aromancer::FOLDER_NAME
+    )
   end
 
   def self.date_display(raw)
