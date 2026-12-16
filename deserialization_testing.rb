@@ -30,15 +30,10 @@ write_state_callback = Proc.new{|incoming_data|
 }
 
 if File.exist?(load_from_file_name)
-
-  # update override_path to change where aromancer serverless stores game data
-  #
-  # example:
-  #
-  # override_path = "/alternate/aromancer_home_directory"
-  override_path = nil
-
-  Aromancer::Memory::Legend.initialize_with_data(override_path, write_state_callback, serialized_data)
+  Aromancer::Memory::Legend.initialize_with_data(
+    serialized_data,
+    write_state_callback
+  )
   Aromancer::Cli.run_serverless
 else
   raise "missing serialized_data!"

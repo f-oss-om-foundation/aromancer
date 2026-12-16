@@ -31,12 +31,12 @@ module Aromancer
       attr_reader :sentences
       attr_reader :writables
       attr_reader :ordered_queue
+      attr_reader :cut_index
 
       def initialize
         @uuid = FDot::Based.generate_uuid
+        @cut_index = nil
         @writables = {}
-        self.generate
-        Aromancer::Memory::Scroll.instance.add_record("#{self.class.name} initialization complete.")
       end
 
       def self.current_title
@@ -54,13 +54,49 @@ module Aromancer
         end
       end
 
+      def self.submit_cut_index!(i = nil)
+        if i.nil?
+          # generate the value
+          divided_by = [8, 4, 3, 7].sample
+          fraction = (84 / divided_by.to_f).to_i
+          i = fraction + divided_by
+        end
+
+        self.instance.cut_index!(i)
+      end
+
+      def cut_index!(cut_index)
+        raise "cut_index already submitted! #{self.cut_index}" unless self.cut_index.nil?
+        raise "invalid cut_index #{cut_index}" unless cut_index.nil? || (
+          cut_index.kind_of?(Numeric) && # is a number
+          cut_index > 0 && # not index of the first word
+          cut_index < 84 # not index of the last word
+        )
+        @cut_index = cut_index
+        self.generate
+        before_base64 = Base64.encode64(self.ordered_queue.join(","))
+        partitioned = self.ordered_queue.partition{|word_uuid|
+          self.ordered_queue.index(word_uuid) < self.cut_index
+        }
+        Aromancer::Prompt.less(JSON.pretty_generate(partitioned))
+        @ordered_queue = partitioned.reverse.flatten
+        after_base64 = Base64.encode64(self.ordered_queue.join(","))
+
+        Aromancer::Prompt.say("ordered_queue base64 before/after:")
+        Aromancer::Prompt.say("before: #{before_base64}")
+        Aromancer::Prompt.say("after:  #{after_base64}")
+        Aromancer::Memory::Scroll.instance.add_record(
+          "#{__method__} set to #{self.cut_index}"
+        )
+      end
+
       def serialize!
         {
           uuid: self.uuid,
           words: self.words.values.map{|w| w.serialize!},
           sentences: self.sentences.values.map{|s| s.serialize!},
           ordered_queue: self.ordered_queue,
-          # writables: skipping these for now. regenerate on deserialization
+          cut_index: @cut_index
         }
       end
 
@@ -69,7 +105,8 @@ module Aromancer
           :uuid,
           :words,
           :sentences,
-          :ordered_queue
+          :ordered_queue,
+          :cut_index
         ]
       end
 
@@ -77,6 +114,7 @@ module Aromancer
         raise "invalid initialize_data! #{initialize_data}" unless initialize_data.kind_of?(Hash) &&
           self.class.valid_initialize_data?(initialize_data)
 
+        self.generate # expect existing words
         @uuid = initialize_data["uuid"]
         @words = {}
         initialize_data["words"].each{|word_data|
@@ -101,10 +139,8 @@ module Aromancer
           )
         }
 
-        raise "invalid ordered_queue #{ordered_queue}" unless initialize_data["ordered_queue"].all?{|word_uuid|
-          @words[word_uuid]&.kind_of?(Aromancer::Memory::Word)
-        }
         @ordered_queue = initialize_data["ordered_queue"]
+        @cut_index = initialize_data["cut_index"].to_i
       end
 
       def self.valid_initialize_data?(initialize_data)
@@ -121,6 +157,13 @@ module Aromancer
                   wv.style == word_data["style"]&.to_sym
                 }.first.nil?
               }
+          when :ordered_queue
+            return initialize_data[k.to_s].all?{|word_uuid|
+              self.instance.words[word_uuid]&.kind_of?(Aromancer::Memory::Word)
+            }
+          when :cut_index
+            c = initialize_data[k.to_s].to_i
+            return c.kind_of?(Numeric) && c < 84 && c > 0
           else
             return true
           end
@@ -151,6 +194,17 @@ module Aromancer
 
       def clear_writables!
         @writables = {}
+      end
+
+      def self.sorted!(word_uuids)
+        raise "invalid word_uuids in #{__method__}" unless word_uuids.kind_of?(Array) &&
+          word_uuids.all?{|word_uuid| self.instance.words.keys.include?(word_uuid)}
+
+        word_uuids.map{|word_uuid|
+          self.instance.words[word_uuid]
+        }.sort_by{|w|
+          [w.value, w.suit.to_s, w.style.to_s]
+        }
       end
 
       def create_sentence!(
@@ -274,8 +328,11 @@ module Aromancer
 
         Aromancer::Prompt.say("shuffling...")
         shuffled = words.values.map(&:order_index)
-        SecureRandom.rand(22..SecureRandom.rand(33..44)).times do
-          shuffled = shuffled.shuffle
+        seed_length = rand(((Time.now.to_f * 2.097).round % 2 == 0 ? 21 : 22)..44)
+        SecureRandom.base64(seed_length).split("").select{|c| c.strip.to_i > 0}.map{|c| c.to_i}.sum.times do
+          new_shuffled = []
+          shuffled.shuffle.reverse.each{|i| new_shuffled << i}
+          shuffled = new_shuffled
         end
         @ordered_queue = shuffled.map{|order_index|
           word_instance = self.words.values.filter{|v| v.order_index == order_index}

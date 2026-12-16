@@ -26,6 +26,12 @@ module Aromancer
 
       def submit_turn!
         return unless Aromancer::Memory::Legend.instance.turn_player.id == self.id
+        return unless self.unspoken_words.any?
+        unless Aromancer::Memory::Dictionary.instance.cut_index.kind_of?(Numeric)
+          Aromancer::Memory::Dictionary.submit_cut_index!
+          Aromancer::Memory::Legend.instance.dequeue_words! unless self.unspoken_words.any?
+        end
+
         # todo:
         # check if any sentences can be combined
         option = get_best_option

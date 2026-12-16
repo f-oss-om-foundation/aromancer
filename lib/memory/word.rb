@@ -61,6 +61,11 @@ module Aromancer
         }
       end
 
+      def flush!
+        @value_display = nil
+        @self_sentence = nil
+      end
+
       def self.style_for_language(language)
         :"_#{Aromancer::UNICODE[:OPERATORS][language].to_sym}_".to_s
       end

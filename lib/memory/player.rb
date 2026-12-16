@@ -115,11 +115,12 @@ module Aromancer
 
       def json(convert = true)
         @score = nil
+        current_language_display = !self.current_language.nil? ? "(#{self.current_language.value_display})" : ""
         r = {
           "status": self.status,
           "active_legend_id": self.active_legend_id,
           "id": self.id,
-          "alias": "#{self.alias}#{!self.current_language.nil? ? "(#{self.current_language.value_display})" : ""}",
+          "alias": "#{self.alias}#{current_language_display}",
           "api_key": self.api_key,
           "user_id": self.user_id,
           "created_at": self.created_at,
@@ -128,13 +129,9 @@ module Aromancer
           "sentences": self.signed_sentences.map{|sentence_uuid|
             Aromancer::Memory::Dictionary.instance.sentences[sentence_uuid].json_sentence
           },
-          "words": self.unspoken_words.map{|word_uuid|
-            w = Aromancer::Memory::Dictionary.instance.words[word_uuid]
-            raise "invalid word_uuid!" if w.nil?
-            w
-          }.sort_by{|w|
-            [w.value, w.suit.to_s]
-          }.map{|w|
+          "words": Aromancer::Memory::Dictionary.sorted!(
+            self.unspoken_words
+          ).map{|w|
             w.json_word
           }
         }

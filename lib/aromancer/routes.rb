@@ -365,9 +365,8 @@ module Aromancer
       Aromancer::Prompt.print_divider(I18n.t("routes.stream.title"))
       Aromancer::Api.load_stream(recent_count)
       if Aromancer::Cli.instance.is_serverless
-        Aromancer::Prompt.say(
-          Aromancer::Storage.get_stream["stream"].join("\n"),
-          ljust: true
+        Aromancer::Prompt.less(
+          Aromancer::Storage.get_stream["stream"].join("\n")
         )
         return
       end

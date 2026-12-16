@@ -28,7 +28,7 @@ Gem::Specification.new do |spec|
   spec.bindir        = "bin"
   spec.executables   = [Aromancer.to_s.downcase]
   spec.require_paths = ["lib", "db"]
-  spec.required_ruby_version = ">= 4.0.7"
+  spec.required_ruby_version = ">= 4.0.1"
 
   # development gems
   spec.add_development_dependency "irb", "~> 1.18"
@@ -43,6 +43,7 @@ Gem::Specification.new do |spec|
   spec.add_runtime_dependency     "faraday", "~> 2.14.4"
   spec.add_runtime_dependency     "fileutils", "~> 1.8.0"
   spec.add_runtime_dependency     "websocket-client-simple", "~> 0.9.0"
+  spec.add_runtime_dependency     "openssl", "~> 4.1.0"
 
   spec.add_runtime_dependency     "tty-cursor", "~> 0.7.1"
   spec.add_runtime_dependency     "tty-font", "~> 0.5.0"

@@ -22,15 +22,12 @@ module Aromancer
       attr_reader :turn_player
       attr_reader :winner
       attr_reader :state_mutex
-      attr_accessor :aromancer_override_path
-      attr_accessor :write_state_callback
+      attr_reader :write_state_callback
 
-      def self.initialize_with_data(override_path, write_state_callback, serialized_data)
+      def self.initialize_with_data(serialized_data, write_state_callback)
         begin
           Aromancer::Cli.instance.set_is_login!
-          self.instance.aromancer_override_path = override_path # todo: not used
-          self.instance.write_state_callback = write_state_callback
-          self.instance.continue!(serialized_data)
+          self.instance.continue!(serialized_data, write_state_callback)
         rescue StandardError => e
           raise e
         end
@@ -46,9 +43,11 @@ module Aromancer
         @winner = nil
       end
 
-      def continue!(initialize_data)
+      def continue!(initialize_data, write_state_callback)
         return start! unless initialize_data.kind_of?(Hash) &&
           !initialize_data.empty?
+
+        @write_state_callback = write_state_callback
         self.state_mutex.synchronize do
           [
             :status,
@@ -120,20 +119,34 @@ module Aromancer
           Aromancer::Prompt.say(turn_player_record_text)
           Aromancer::Memory::Scroll.instance.add_record(turn_player_record_text)
         end
-        self.dequeue_words!
 
         if self.turn_player == Aromancer::Memory::Bot.instance
           Aromancer::Memory::Bot.instance.submit_turn!
         else
-          Thread.main[:route] = :legend_menu
+          raise "invalid call to '#{__method__}'! not in serverless mode!" unless Aromancer::Cli.instance.is_serverless
+          cut_index = nil
+          valid_values = [
+            "v > 0",
+            "v < 84"
+          ].join(", ")
+          while Aromancer::Memory::Dictionary.instance.cut_index.nil?
+            begin
+              cut_index = Aromancer::Prompt.p.ask("submit cut_index to begin (#{valid_values}): ")
+              Aromancer::Memory::Dictionary.submit_cut_index!(cut_index&.to_i)
+            rescue StandardError => e
+              Aromancer::Prompt.say("#{cut_index} is not a valid cut index. must be (#{valid_values}) #{e.message}")
+              cut_index = nil
+            end
+          end
+          self.dequeue_words!
         end
         Aromancer::Storage.instance.clear_cache!
         Aromancer::Api.load_arena
+        Thread.main[:route] = :legend_menu
       end
 
       def complete!
         self.state_mutex.synchronize do
-          @status = "completed"
           sweepable_words = Aromancer::Memory::Scroll.instance.spoken_words.map{|word_uuid|
             Aromancer::Memory::Dictionary.instance.words[word_uuid]
           }
@@ -141,18 +154,28 @@ module Aromancer
             Aromancer::Memory::Dictionary.instance.sentences[sentence_uuid]
           }
           unless sweepable_words.empty? && sweepable_sentences.empty?
-            scroll_sweeper = Aromancer::Memory::Dictionary.instance.sentences.values.select{|sentence|
-              (sentence.word_uuids & Aromancer::Memory::Scroll.instance.records[
-                Aromancer::Memory::Scroll.instance.records.select{|k, v|
-                  !v.word_uuids.empty?
-                }.keys.map{|k| k.to_f}.max.to_s
-              ].word_uuids).count == sentence.word_uuids.count
-            }.first&.author
+            last_signed_sentence = nil
+            Aromancer::Memory::Scroll.instance.records.keys.sort.reverse.each{|record_timestamp_key|
+              break unless last_signed_sentence.nil?
+              Aromancer::Prompt.say("looking for last_signed_sentence...")
+              r = Aromancer::Memory::Scroll.instance.records[record_timestamp_key]
+              next unless r.word_uuids.any?
+              Aromancer::Prompt.say("found record: #{r}")
+              w = Aromancer::Memory::Dictionary.instance.words[r.word_uuids.first]
+              w.flush!
+              s = w.self_sentence
+              Aromancer::Prompt.say("found sentence: #{s}")
+              next if s.nil? || s.signature.nil?
+              last_signed_sentence = s
+            }
+            raise "missing last_signed_sentence!" if last_signed_sentence.nil?
+            scroll_sweeper = last_signed_sentence.author
+            Aromancer::Memory::Scroll.instance.add_record("completing legend. scroll_sweeper is #{scroll_sweeper.alias}")
             # create new sentence with params
             sweeper_sentence = Aromancer::Memory::Dictionary.instance.create_sentence!(
               scroll_sweeper.id, # author_id
-              sweepable_words.first.uuid ||
-                sweepable_sentences.first.word_uuids.first, # signature_word_uuid
+              sweepable_words.first&.uuid ||
+                sweepable_sentences&.first&.word_uuids.first&.uuid, # signature_word_uuid
               false,
               0,
               nil
@@ -177,8 +200,11 @@ module Aromancer
           @winner = Aromancer::Memory::Bot.instance
         end
 
-        @status = "completed"
+        @status = "complete"
         Aromancer::Memory::Scroll.instance.add_record("#{self.class.name} #{self.status}")
+        Thread.new{
+          Aromancer::Memory::Legend.instance.serialize!
+        }
       end
 
       def dequeue_words!
@@ -187,6 +213,8 @@ module Aromancer
             self.turn_player,
             self.dealer
           ]
+
+          raise "invalid call to #{__method__}!" unless ordered_players.all?{|player| player.unspoken_words.empty?}
 
           11.times do
             break if Aromancer::Memory::Dictionary.instance.ordered_queue.empty?
@@ -266,7 +294,7 @@ module Aromancer
       end
 
       def to_s
-        @value_display ||= "#{Aromancer::UNICODE[:integral]}(:memory)#{Aromancer::UNICODE[:equals]}[#{self.players.map{|p| p.alias}.join(",")}](#{status})".gsub(" ", "_")
+        "#{Aromancer::UNICODE[:integral]}(:memory)#{Aromancer::UNICODE[:equals]}[#{self.players.map{|p| p.alias}.join(",")}](#{status})".gsub(" ", "_")
       end
 
       def json(convert = true)
@@ -292,7 +320,7 @@ module Aromancer
       end
 
       def self.get_arena
-        return self.instance.final_state_json if self.instance.status == "completed"
+        return self.instance.final_state_json if self.instance.status == "complete"
         p = Aromancer::Memory::Player.instance.json(false)
         b = Aromancer::Memory::Bot.instance.json(false)
         d = self.instance.dealer.id == Aromancer::Memory::Player.instance.id ? p : b
@@ -304,11 +332,9 @@ module Aromancer
           turn_player: tp,
           player: p,
           bot_player: b,
-          scroll_words: Aromancer::Memory::Scroll.instance.spoken_words.map{|word_uuid|
-            Aromancer::Memory::Dictionary.instance.words[word_uuid]
-          }.sort_by{|w|
-            [w.value, w.suit.to_s]
-          }.map{|w|
+          scroll_words: Aromancer::Memory::Dictionary.sorted!(
+            Aromancer::Memory::Scroll.instance.spoken_words
+          ).map{|w|
             w.json_word
           },
           sentences: Aromancer::Memory::Scroll.instance.unsigned_sentences.map{|sentence_uuid|
@@ -319,7 +345,7 @@ module Aromancer
 
       def final_state_json
         {
-          title: "#{self.status}",
+          title: self.status,
           players: self.players.map{|player| player.json(false)},
           winner: @winner&.alias,
           dealer: nil,

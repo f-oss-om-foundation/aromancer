@@ -16,6 +16,8 @@ if ARGV[0] == :serve.to_s
   Aromancer::Serve.run
 elsif ARGV[0] == :serverless.to_s
   Aromancer::Cli.run_serverless
+elsif ARGV[0] == :login.to_s
+  Aromancer::Login.run
 else
   Aromancer::Cli.run
 end

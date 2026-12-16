@@ -12,6 +12,7 @@
 
 # dependencies
 require :"active_support/all".to_s
+require :base64.to_s
 require :i18n.to_s
 require :faraday.to_s
 require :fileutils.to_s

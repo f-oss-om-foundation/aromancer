@@ -83,7 +83,7 @@ module Aromancer
 
       Aromancer::Prompt.say(I18n.t("shared.welcome", version: Aromancer::VERSION))
 
-      self.instance.start_ui_thread
+      self.instance.start_ui_thread # serverless runs here
       self.instance.start_ws_thread
 
       loop do
